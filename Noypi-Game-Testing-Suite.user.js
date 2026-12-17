@@ -1030,27 +1030,7 @@
     }
   };
 
-  // AutoPilot upload requests are handled separately; they never upload or alter the QA report.
-  window.addEventListener('noypi:autopilot-upload-request', async event => {
-    let request;
-    try { request = JSON.parse(String(event.detail || '{}')); } catch (_) { return; }
-    if (!request.requestId || !request.payload || request.payload.app !== 'Noypi AutoPilot') return;
-    const respond = result => window.dispatchEvent(new CustomEvent('noypi:autopilot-upload-result', {
-      detail: JSON.stringify({ requestId: request.requestId, ...result })
-    }));
-    try {
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const reportPath = 'reports/autopilot/' + stamp.slice(0, 10) + '/noypi-autopilot-report-' + stamp + '.json';
-      const uploaded = await putGitHubJson(request.payload, reportPath, 'Upload Noypi AutoPilot report ' + stamp);
-      if (uploaded) {
-        respond({ status: 'uploaded', path: reportPath });
-      } else {
-        respond({ status: 'cancelled', error: 'Upload cancelled; the local report is unchanged.' });
-      }
-    } catch (error) {
-      respond({ status: 'failed', error: clean(error.message || error) });
-    }
-  });
+  // QA report uploads are handled only by the QA panel's own Send QA Report action.
 
   const reset = () => {
     if (state.fullAutoRunning || state.autoExploring) {
