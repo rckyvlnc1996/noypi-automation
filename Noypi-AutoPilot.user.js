@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi AutoPilot
 // @namespace    noypi-bot
-// @version      9.8.5
+// @version      9.8.6
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @description  Plays Noypi: Buhay at Bayan on its own. Smart, safety-first automation with independent module toggles and presets. Role-model character: no crime, no gambling, no bothering other players - ever.
@@ -12,7 +12,7 @@
 
 
 /*
-  VERSION 9.8.5
+  VERSION 9.8.6
   - Uses QA findings to clarify that the landing-page scanner cannot discover SPA-only panels.
   - Disables automatic page reload by default and migrates older saved settings safely.
   - Stops auto-clicking the game update refresh prompt; the player decides when to refresh.
@@ -31,6 +31,7 @@
   - Avoids recently empty-handed destinations for longer.
   - Adds an immediate exit for government panels exposing election actions.
   - Adds safe incremental scrolling for long and lazily-rendered game lists across panels.
+  - Improves worker-card detection across nested/virtualized Workers lists and confirms hires against live game state.
 
   WHAT IT DOES
   The game keeps a priority-sorted "what to do next" list (eat, work shift, attend
@@ -818,16 +819,27 @@
         workerHirePending = null;
       }
     }
-    const hires = [...d.querySelectorAll('button')].filter((b) => /^hire /i.test(b.textContent) && !b.disabled && !b.classList.contains('bad'));
+    const hires = [...d.querySelectorAll('button,[role="button"]')].filter((b) => {
+      const label = norm(b.textContent || b.getAttribute('aria-label') || b.getAttribute('title') || '');
+      return /^hire(?:\s|$)/i.test(label) && !b.disabled && b.getAttribute('aria-disabled') !== 'true' && !b.classList.contains('bad');
+    });
     for (const b of hires) {
-      let card = b, needs = false;
-      for (let up = 0; up < 4 && card; up++) { card = card.parentElement; if (card && /no workers yet/i.test(card.textContent)) { needs = true; break; } }
+      let card = b, needs = false, cardText = '';
+      for (let up = 0; up < 8 && card; up++) {
+        card = card.parentElement;
+        if (!card) break;
+        const txt = norm(card.textContent);
+        if (/no workers? (?:yet|assigned)|un(?:staffed|manned)|workers? needed|no staff/i.test(txt)) {
+          needs = true; cardText = txt.slice(0, 180); break;
+        }
+      }
       if (!needs) continue;
-      if (pesoIn(b.textContent) > CFG.maxSpend) continue;
-      const hireKey = norm(b.textContent);
+      const price = pesoIn(b.textContent || b.getAttribute('aria-label') || '');
+      if (price > CFG.maxSpend) continue;
+      const hireKey = norm((b.textContent || b.getAttribute('aria-label') || '') + ' ' + cardText.slice(0, 80));
       if ((workerHireCooldowns.get(hireKey) || 0) > Date.now()) continue;
       workerHirePending = { key: hireKey, before: unmannedSites(), until: Date.now() + 60000 };
-      note('hiring: ' + b.textContent.trim().slice(0, 40) + ' (waiting for confirmation)', true);
+      note('hiring: ' + (b.textContent || 'Hire').trim().slice(0, 40) + ' (waiting for game-state confirmation)', true);
       b.click();
       return true;
     }
