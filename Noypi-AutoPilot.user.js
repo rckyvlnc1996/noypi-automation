@@ -2215,6 +2215,13 @@
         if (first) api.preset('allinone'); else loadCfg();
         loadReport();
         hookMap();
+        // MapLibre may load after the userscript boot; keep trying until the game map is captured.
+        let mapHookAttempts = 0;
+        const mapHookRetry = setInterval(() => {
+          hookMap();
+          mapHookAttempts++;
+          if (MAP || mapHookAttempts >= 120) clearInterval(mapHookRetry);
+        }, 1000);
         panel();
         if (CFG.setupDone) api.start();
         else {
