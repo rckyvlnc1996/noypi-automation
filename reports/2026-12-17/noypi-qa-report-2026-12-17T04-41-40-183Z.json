@@ -1,0 +1,1294 @@
+{
+  "app": "Noypi Game Testing Suite",
+  "version": "1.4.6",
+  "exportedAt": "2026-12-17T04:41:40.181Z",
+  "origin": "https://noypi.pedronank.workers.dev",
+  "state": {
+    "startedAt": "2026-12-17T04:41:16.528Z",
+    "pages": {
+      "https://noypi.pedronank.workers.dev/": {
+        "url": "https://noypi.pedronank.workers.dev/",
+        "title": "Noypi: Buhay at Bayan",
+        "scannedAt": "2026-12-17T04:41:17.456Z",
+        "headings": [
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (0)",
+          "Career and game findings (0)",
+          "Measured profitability (0)",
+          "Screens captured (0)"
+        ],
+        "buttons": [
+          {
+            "text": "Play",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Settings",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Log out",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "🧪 Auto Tester",
+            "disabled": false,
+            "type": "",
+            "tag": "button"
+          },
+          {
+            "text": "Close",
+            "disabled": false,
+            "type": "",
+            "tag": "button"
+          },
+          {
+            "text": "Start measurement",
+            "disabled": false,
+            "type": "",
+            "tag": "button"
+          }
+        ],
+        "links": [],
+        "inputs": [
+          {
+            "type": "text",
+            "name": "",
+            "label": "",
+            "placeholder": "Activity name (e.g. Technical support shift)",
+            "required": false,
+            "disabled": false
+          }
+        ],
+        "bodyText": "OpenFreeMap © OpenMapTiles Data from OpenStreetMap A whole life in the Philippines, on the real map, with other players. Logged in as 1996rckyvlnc@gmail.com Play Settings Log out Streets from OpenStreetMap through OpenFreeMap. Geography from the Philippine Statistics Authority and NAMRIA. People and events are made up.",
+        "categories": {
+          "careers": [],
+          "business": [],
+          "activities": [
+            "event"
+          ],
+          "economy": []
+        },
+        "brokenImages": [],
+        "emptyButtons": [],
+        "duplicateLinkCount": 0,
+        "documentReady": "complete",
+        "viewport": {
+          "width": 420,
+          "height": 823
+        },
+        "economyCandidates": [],
+        "appMeta": {
+          "description": "",
+          "lang": "en"
+        }
+      },
+      "https://noypi.pedronank.workers.dev/#nav-Settings-0": {
+        "url": "https://noypi.pedronank.workers.dev/",
+        "title": "Noypi: Buhay at Bayan",
+        "scannedAt": "2026-12-17T04:41:24.823Z",
+        "headings": [
+          "Settings",
+          "GRAPHICS",
+          "DISPLAY",
+          "CHAT",
+          "ACCOUNT",
+          "ABOUT",
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (3)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (1)"
+        ],
+        "buttons": [
+          {
+            "text": "Close",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Auto",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Low",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Medium",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "High",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "3D tilted",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "3D from above",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Flat map",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Normal",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Large",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Like my device",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Less",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Full",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Show",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Hide",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "All",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Important only",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "On",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Off",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "On",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Off",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "On",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Off",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Change password",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Log out",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Delete account",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Play",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Settings",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Log out",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "🧪 Auto Tester",
+            "disabled": false,
+            "type": "",
+            "tag": "button"
+          },
+          {
+            "text": "Close",
+            "disabled": false,
+            "type": "",
+            "tag": "button"
+          },
+          {
+            "text": "Start measurement",
+            "disabled": false,
+            "type": "",
+            "tag": "button"
+          }
+        ],
+        "links": [],
+        "inputs": [
+          {
+            "type": "text",
+            "name": "",
+            "label": "",
+            "placeholder": "Activity name (e.g. Technical support shift)",
+            "required": false,
+            "disabled": false
+          }
+        ],
+        "bodyText": "OpenFreeMap © OpenMapTiles Data from OpenStreetMap Settings Close GRAPHICS Quality Low is best for older phones. Auto lowers it by itself when the game feels slow. Auto Low Medium High Up close The 3D town needs a newer phone or computer. 3D tilted 3D from above Flat map DISPLAY Text size Normal Large Motion Less turns off camera swings and moving effects. Like my device Less Full Names on the map Names above people and players. Show Hide Pop-up messages All Important only CHAT Chat Off hides every chat and other players' messages. On Off Province chat On Off National chat Busy. One message every 8 seconds. On Off ACCOUNT Logged in as 1996rckyvlnc@gmail.com. Change password Log out Delete account ABOUT Noypi: Buhay at Bayan v1.2. The streets come from OpenStreetMap through OpenFreeMap. The people, officials and events are made up. A whole life in the Philippines, on the real map, with other players. Logged in as 1996rckyvlnc@gmail.com Play Settings Log out Streets from OpenStreetMap through OpenFreeMap. Geography from the Philippine Statistics Authority and NAMRIA. People and events are made up.",
+        "categories": {
+          "careers": [],
+          "business": [],
+          "activities": [
+            "event"
+          ],
+          "economy": [
+            "fee"
+          ]
+        },
+        "brokenImages": [],
+        "emptyButtons": [],
+        "duplicateLinkCount": 0,
+        "documentReady": "complete",
+        "viewport": {
+          "width": 420,
+          "height": 823
+        },
+        "economyCandidates": [],
+        "appMeta": {
+          "description": "",
+          "lang": "en"
+        }
+      },
+      "https://noypi.pedronank.workers.dev/#nav-OpenStreetMap-1": {
+        "url": "https://noypi.pedronank.workers.dev/",
+        "title": "Noypi: Buhay at Bayan",
+        "scannedAt": "2026-12-17T04:41:37.122Z",
+        "headings": [
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (11)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (2)"
+        ],
+        "buttons": [
+          {
+            "text": "Play",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Settings",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Log out",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "🧪 Auto Tester",
+            "disabled": false,
+            "type": "",
+            "tag": "button"
+          },
+          {
+            "text": "Close",
+            "disabled": false,
+            "type": "",
+            "tag": "button"
+          },
+          {
+            "text": "Start measurement",
+            "disabled": false,
+            "type": "",
+            "tag": "button"
+          }
+        ],
+        "links": [],
+        "inputs": [
+          {
+            "type": "text",
+            "name": "",
+            "label": "",
+            "placeholder": "Activity name (e.g. Technical support shift)",
+            "required": false,
+            "disabled": false
+          }
+        ],
+        "bodyText": "OpenFreeMap © OpenMapTiles Data from OpenStreetMap A whole life in the Philippines, on the real map, with other players. Logged in as 1996rckyvlnc@gmail.com Play Settings Log out Streets from OpenStreetMap through OpenFreeMap. Geography from the Philippine Statistics Authority and NAMRIA. People and events are made up.",
+        "categories": {
+          "careers": [],
+          "business": [],
+          "activities": [
+            "event"
+          ],
+          "economy": []
+        },
+        "brokenImages": [],
+        "emptyButtons": [],
+        "duplicateLinkCount": 0,
+        "documentReady": "complete",
+        "viewport": {
+          "width": 420,
+          "height": 823
+        },
+        "economyCandidates": [],
+        "appMeta": {
+          "description": "",
+          "lang": "en"
+        }
+      },
+      "https://noypi.pedronank.workers.dev/#nav-Settings-2": {
+        "url": "https://noypi.pedronank.workers.dev/",
+        "title": "Noypi: Buhay at Bayan",
+        "scannedAt": "2026-12-17T04:41:39.876Z",
+        "headings": [
+          "Settings",
+          "GRAPHICS",
+          "DISPLAY",
+          "CHAT",
+          "ACCOUNT",
+          "ABOUT",
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (13)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (3)"
+        ],
+        "buttons": [
+          {
+            "text": "Close",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Auto",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Low",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Medium",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "High",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "3D tilted",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "3D from above",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Flat map",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Normal",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Large",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Like my device",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Less",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Full",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Show",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Hide",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "All",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Important only",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "On",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Off",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "On",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Off",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "On",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Off",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Change password",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Log out",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Delete account",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Play",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Settings",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "Log out",
+            "disabled": false,
+            "type": "button",
+            "tag": "button"
+          },
+          {
+            "text": "🧪 Auto Tester",
+            "disabled": false,
+            "type": "",
+            "tag": "button"
+          },
+          {
+            "text": "Close",
+            "disabled": false,
+            "type": "",
+            "tag": "button"
+          },
+          {
+            "text": "Start measurement",
+            "disabled": false,
+            "type": "",
+            "tag": "button"
+          }
+        ],
+        "links": [],
+        "inputs": [
+          {
+            "type": "text",
+            "name": "",
+            "label": "",
+            "placeholder": "Activity name (e.g. Technical support shift)",
+            "required": false,
+            "disabled": false
+          }
+        ],
+        "bodyText": "OpenFreeMap © OpenMapTiles Data from OpenStreetMap Settings Close GRAPHICS Quality Low is best for older phones. Auto lowers it by itself when the game feels slow. Auto Low Medium High Up close The 3D town needs a newer phone or computer. 3D tilted 3D from above Flat map DISPLAY Text size Normal Large Motion Less turns off camera swings and moving effects. Like my device Less Full Names on the map Names above people and players. Show Hide Pop-up messages All Important only CHAT Chat Off hides every chat and other players' messages. On Off Province chat On Off National chat Busy. One message every 8 seconds. On Off ACCOUNT Logged in as 1996rckyvlnc@gmail.com. Change password Log out Delete account ABOUT Noypi: Buhay at Bayan v1.2. The streets come from OpenStreetMap through OpenFreeMap. The people, officials and events are made up. A whole life in the Philippines, on the real map, with other players. Logged in as 1996rckyvlnc@gmail.com Play Settings Log out Streets from OpenStreetMap through OpenFreeMap. Geography from the Philippine Statistics Authority and NAMRIA. People and events are made up.",
+        "categories": {
+          "careers": [],
+          "business": [],
+          "activities": [
+            "event"
+          ],
+          "economy": [
+            "fee"
+          ]
+        },
+        "brokenImages": [],
+        "emptyButtons": [],
+        "duplicateLinkCount": 0,
+        "documentReady": "complete",
+        "viewport": {
+          "width": 420,
+          "height": 823
+        },
+        "economyCandidates": [],
+        "appMeta": {
+          "description": "",
+          "lang": "en"
+        }
+      }
+    },
+    "links": [],
+    "findings": [
+      {
+        "id": "Fmxr2o5l7xe2r",
+        "time": "2026-12-17T04:41:40.171Z",
+        "severity": "pass",
+        "category": "Regression snapshot",
+        "message": "Snapshot saved. Added: 0, removed: 0, changed: 0.",
+        "url": "https://noypi.pedronank.workers.dev/",
+        "detail": ""
+      },
+      {
+        "id": "Fmxr2o5l0en8a",
+        "time": "2026-12-17T04:41:40.164Z",
+        "severity": "warning",
+        "category": "Link check",
+        "message": "No same-site links found. Scan a page first.",
+        "url": "https://noypi.pedronank.workers.dev/",
+        "detail": ""
+      },
+      {
+        "id": "Fmxr2o5kngzw0",
+        "time": "2026-12-17T04:41:40.151Z",
+        "severity": "warning",
+        "category": "Economy audit",
+        "message": "Economy audit: 4 scanned page(s), 0 possible income mention(s), 0 possible cost mention(s), 0 other/balance mention(s). No ROI is calculated unless matching amounts, time periods, and action costs are verified.",
+        "url": "https://noypi.pedronank.workers.dev/",
+        "detail": "{\n  \"scannedPages\": 4,\n  \"amountMentions\": 0,\n  \"incomeMentions\": 0,\n  \"costMentions\": 0,\n  \"balanceOrOtherMentions\": 0,\n  \"incomeAmounts\": [],\n  \"costAmounts\": [],\n  \"comparisonStatus\": \"Insufficient matched income-and-cost evidence for ROI or profit calculations.\",\n  \"candidates\": []\n}"
+      },
+      {
+        "id": "Fmxr2o5ki2hp3",
+        "time": "2026-12-17T04:41:40.146Z",
+        "severity": "pass",
+        "category": "Career audit",
+        "message": "Career-related terms found: career",
+        "url": "https://noypi.pedronank.workers.dev/",
+        "detail": "[\n  {\n    \"area\": \"Job/career information\",\n    \"evidence\": [\n      \"career\"\n    ],\n    \"status\": \"evidence found\"\n  },\n  {\n    \"area\": \"Salary/pay information\",\n    \"evidence\": [],\n    \"status\": \"not found in scanned pages\"\n  },\n  {\n    \"area\": \"Entry requirements\",\n    \"evidence\": [],\n    \"status\": \"not found in scanned pages\"\n  },\n  {\n    \"area\": \"Promotion/rank progression\",\n    \"evidence\": [],\n    \"status\": \"not found in scanned pages\"\n  },\n  {\n    \"area\": \"Application flow\",\n    \"evidence\": [],\n    \"status\": \"not found in scanned pages\"\n  },\n  {\n    \"area\": \"Work schedule or energy cost\",\n    \"evidence\": [],\n    \"status\": \"not found in scanned pages\"\n  }\n]"
+      },
+      {
+        "id": "Fmxr2o5k587ij",
+        "time": "2026-12-17T04:41:40.133Z",
+        "severity": "pass",
+        "category": "Systematic exploration",
+        "message": "Safe navigation exploration finished: 3 changed view(s) captured.",
+        "url": "https://noypi.pedronank.workers.dev/",
+        "detail": "This is limited to visible navigation-like controls; it does not prove every hidden/locked game feature was found."
+      },
+      {
+        "id": "Fmxr2no2qvns1",
+        "time": "2026-12-17T04:41:17.474Z",
+        "severity": "pass",
+        "category": "Automatic page discovery",
+        "message": "Read-only page crawl finished: 0 same-site HTML page(s) fetched.",
+        "url": "https://noypi.pedronank.workers.dev/",
+        "detail": "Only GET requests were used. HTML scripts were not executed; single-page app content may require in-app navigation to reveal."
+      },
+      {
+        "id": "Fmxr2no2bwg4e",
+        "time": "2026-12-17T04:41:17.459Z",
+        "severity": "pass",
+        "category": "Page scan",
+        "message": "Scanned \"Noypi: Buhay at Bayan\"",
+        "url": "https://noypi.pedronank.workers.dev/",
+        "detail": "7 headings, 0 links, 6 buttons, 1 inputs."
+      }
+    ],
+    "errors": [],
+    "snapshots": [
+      {
+        "time": "2026-12-17T04:41:40.171Z",
+        "pages": {
+          "https://noypi.pedronank.workers.dev/": {
+            "title": "Noypi: Buhay at Bayan",
+            "headings": [
+              "Noypi Auto Tester",
+              "Economic evidence",
+              "Measure real activity profitability",
+              "Navigation discoveries (0)",
+              "Career and game findings (0)",
+              "Measured profitability (0)",
+              "Screens captured (0)"
+            ],
+            "buttons": [
+              "Play",
+              "Settings",
+              "Log out",
+              "🧪 Auto Tester",
+              "Close",
+              "Start measurement"
+            ],
+            "links": [],
+            "categories": {
+              "careers": [],
+              "business": [],
+              "activities": [
+                "event"
+              ],
+              "economy": []
+            }
+          },
+          "https://noypi.pedronank.workers.dev/#nav-Settings-0": {
+            "title": "Noypi: Buhay at Bayan",
+            "headings": [
+              "Settings",
+              "GRAPHICS",
+              "DISPLAY",
+              "CHAT",
+              "ACCOUNT",
+              "ABOUT",
+              "Noypi Auto Tester",
+              "Economic evidence",
+              "Measure real activity profitability",
+              "Navigation discoveries (3)",
+              "Career and game findings (2)",
+              "Measured profitability (0)",
+              "Screens captured (1)"
+            ],
+            "buttons": [
+              "Close",
+              "Auto",
+              "Low",
+              "Medium",
+              "High",
+              "3D tilted",
+              "3D from above",
+              "Flat map",
+              "Normal",
+              "Large",
+              "Like my device",
+              "Less",
+              "Full",
+              "Show",
+              "Hide",
+              "All",
+              "Important only",
+              "On",
+              "Off",
+              "On",
+              "Off",
+              "On",
+              "Off",
+              "Change password",
+              "Log out",
+              "Delete account",
+              "Play",
+              "Settings",
+              "Log out",
+              "🧪 Auto Tester",
+              "Close",
+              "Start measurement"
+            ],
+            "links": [],
+            "categories": {
+              "careers": [],
+              "business": [],
+              "activities": [
+                "event"
+              ],
+              "economy": [
+                "fee"
+              ]
+            }
+          },
+          "https://noypi.pedronank.workers.dev/#nav-OpenStreetMap-1": {
+            "title": "Noypi: Buhay at Bayan",
+            "headings": [
+              "Noypi Auto Tester",
+              "Economic evidence",
+              "Measure real activity profitability",
+              "Navigation discoveries (11)",
+              "Career and game findings (2)",
+              "Measured profitability (0)",
+              "Screens captured (2)"
+            ],
+            "buttons": [
+              "Play",
+              "Settings",
+              "Log out",
+              "🧪 Auto Tester",
+              "Close",
+              "Start measurement"
+            ],
+            "links": [],
+            "categories": {
+              "careers": [],
+              "business": [],
+              "activities": [
+                "event"
+              ],
+              "economy": []
+            }
+          },
+          "https://noypi.pedronank.workers.dev/#nav-Settings-2": {
+            "title": "Noypi: Buhay at Bayan",
+            "headings": [
+              "Settings",
+              "GRAPHICS",
+              "DISPLAY",
+              "CHAT",
+              "ACCOUNT",
+              "ABOUT",
+              "Noypi Auto Tester",
+              "Economic evidence",
+              "Measure real activity profitability",
+              "Navigation discoveries (13)",
+              "Career and game findings (2)",
+              "Measured profitability (0)",
+              "Screens captured (3)"
+            ],
+            "buttons": [
+              "Close",
+              "Auto",
+              "Low",
+              "Medium",
+              "High",
+              "3D tilted",
+              "3D from above",
+              "Flat map",
+              "Normal",
+              "Large",
+              "Like my device",
+              "Less",
+              "Full",
+              "Show",
+              "Hide",
+              "All",
+              "Important only",
+              "On",
+              "Off",
+              "On",
+              "Off",
+              "On",
+              "Off",
+              "Change password",
+              "Log out",
+              "Delete account",
+              "Play",
+              "Settings",
+              "Log out",
+              "🧪 Auto Tester",
+              "Close",
+              "Start measurement"
+            ],
+            "links": [],
+            "categories": {
+              "careers": [],
+              "business": [],
+              "activities": [
+                "event"
+              ],
+              "economy": [
+                "fee"
+              ]
+            }
+          }
+        },
+        "diff": {
+          "addedPages": [],
+          "removedPages": [],
+          "changedPages": []
+        }
+      }
+    ],
+    "running": false,
+    "autoExploring": false,
+    "exploreLog": [
+      {
+        "time": "2026-12-17T04:41:39.876Z",
+        "label": "Settings",
+        "tag": "button",
+        "href": "",
+        "changed": true,
+        "from": "Noypi: Buhay at Bayan",
+        "to": "Noypi: Buhay at Bayan",
+        "headings": [
+          "Settings",
+          "GRAPHICS",
+          "DISPLAY",
+          "CHAT",
+          "ACCOUNT",
+          "ABOUT",
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (13)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (3)"
+        ],
+        "evidence": [],
+        "note": "Navigation changed visible game content"
+      },
+      {
+        "time": "2026-12-17T04:41:38.491Z",
+        "label": "Flat map",
+        "tag": "button",
+        "href": "",
+        "changed": false,
+        "from": "Noypi: Buhay at Bayan",
+        "to": "Noypi: Buhay at Bayan",
+        "headings": [
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (12)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (3)"
+        ],
+        "evidence": [],
+        "note": "No visible content change detected"
+      },
+      {
+        "time": "2026-12-17T04:41:37.122Z",
+        "label": "OpenStreetMap",
+        "tag": "a",
+        "href": "",
+        "changed": true,
+        "from": "Noypi: Buhay at Bayan",
+        "to": "Noypi: Buhay at Bayan",
+        "headings": [
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (11)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (2)"
+        ],
+        "evidence": [],
+        "note": "Navigation changed visible game content"
+      },
+      {
+        "time": "2026-12-17T04:41:35.744Z",
+        "label": "© OpenMapTiles",
+        "tag": "a",
+        "href": "",
+        "changed": false,
+        "from": "Noypi: Buhay at Bayan",
+        "to": "Noypi: Buhay at Bayan",
+        "headings": [
+          "Settings",
+          "GRAPHICS",
+          "DISPLAY",
+          "CHAT",
+          "ACCOUNT",
+          "ABOUT",
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (10)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (2)"
+        ],
+        "evidence": [],
+        "note": "No visible content change detected"
+      },
+      {
+        "time": "2026-12-17T04:41:34.369Z",
+        "label": "OpenFreeMap",
+        "tag": "a",
+        "href": "",
+        "changed": false,
+        "from": "Noypi: Buhay at Bayan",
+        "to": "Noypi: Buhay at Bayan",
+        "headings": [
+          "Settings",
+          "GRAPHICS",
+          "DISPLAY",
+          "CHAT",
+          "ACCOUNT",
+          "ABOUT",
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (9)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (2)"
+        ],
+        "evidence": [],
+        "note": "No visible content change detected"
+      },
+      {
+        "time": "2026-12-17T04:41:31.725Z",
+        "label": "Settings",
+        "tag": "button",
+        "href": "",
+        "changed": false,
+        "from": "Noypi: Buhay at Bayan",
+        "to": "Noypi: Buhay at Bayan",
+        "headings": [
+          "Settings",
+          "GRAPHICS",
+          "DISPLAY",
+          "CHAT",
+          "ACCOUNT",
+          "ABOUT",
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (8)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (2)"
+        ],
+        "evidence": [],
+        "note": "No visible content change detected"
+      },
+      {
+        "time": "2026-12-17T04:41:30.344Z",
+        "label": "Flat map",
+        "tag": "button",
+        "href": "",
+        "changed": false,
+        "from": "Noypi: Buhay at Bayan",
+        "to": "Noypi: Buhay at Bayan",
+        "headings": [
+          "Settings",
+          "GRAPHICS",
+          "DISPLAY",
+          "CHAT",
+          "ACCOUNT",
+          "ABOUT",
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (7)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (2)"
+        ],
+        "evidence": [],
+        "note": "No visible content change detected"
+      },
+      {
+        "time": "2026-12-17T04:41:28.951Z",
+        "label": "OpenStreetMap",
+        "tag": "a",
+        "href": "",
+        "changed": false,
+        "from": "Noypi: Buhay at Bayan",
+        "to": "Noypi: Buhay at Bayan",
+        "headings": [
+          "Settings",
+          "GRAPHICS",
+          "DISPLAY",
+          "CHAT",
+          "ACCOUNT",
+          "ABOUT",
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (6)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (2)"
+        ],
+        "evidence": [],
+        "note": "No visible content change detected"
+      },
+      {
+        "time": "2026-12-17T04:41:27.576Z",
+        "label": "© OpenMapTiles",
+        "tag": "a",
+        "href": "",
+        "changed": false,
+        "from": "Noypi: Buhay at Bayan",
+        "to": "Noypi: Buhay at Bayan",
+        "headings": [
+          "Settings",
+          "GRAPHICS",
+          "DISPLAY",
+          "CHAT",
+          "ACCOUNT",
+          "ABOUT",
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (5)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (2)"
+        ],
+        "evidence": [],
+        "note": "No visible content change detected"
+      },
+      {
+        "time": "2026-12-17T04:41:26.202Z",
+        "label": "OpenFreeMap",
+        "tag": "a",
+        "href": "",
+        "changed": false,
+        "from": "Noypi: Buhay at Bayan",
+        "to": "Noypi: Buhay at Bayan",
+        "headings": [
+          "Settings",
+          "GRAPHICS",
+          "DISPLAY",
+          "CHAT",
+          "ACCOUNT",
+          "ABOUT",
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (4)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (2)"
+        ],
+        "evidence": [],
+        "note": "No visible content change detected"
+      },
+      {
+        "time": "2026-12-17T04:41:24.823Z",
+        "label": "Settings",
+        "tag": "button",
+        "href": "",
+        "changed": true,
+        "from": "Noypi: Buhay at Bayan",
+        "to": "Noypi: Buhay at Bayan",
+        "headings": [
+          "Settings",
+          "GRAPHICS",
+          "DISPLAY",
+          "CHAT",
+          "ACCOUNT",
+          "ABOUT",
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (3)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (1)"
+        ],
+        "evidence": [],
+        "note": "Navigation changed visible game content"
+      },
+      {
+        "time": "2026-12-17T04:41:23.432Z",
+        "label": "OpenStreetMap",
+        "tag": "a",
+        "href": "",
+        "changed": false,
+        "from": "Noypi: Buhay at Bayan",
+        "to": "Noypi: Buhay at Bayan",
+        "headings": [
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (2)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (1)"
+        ],
+        "evidence": [],
+        "note": "No visible content change detected"
+      },
+      {
+        "time": "2026-12-17T04:41:22.064Z",
+        "label": "© OpenMapTiles",
+        "tag": "a",
+        "href": "",
+        "changed": false,
+        "from": "Noypi: Buhay at Bayan",
+        "to": "Noypi: Buhay at Bayan",
+        "headings": [
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (1)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (1)"
+        ],
+        "evidence": [],
+        "note": "No visible content change detected"
+      },
+      {
+        "time": "2026-12-17T04:41:20.683Z",
+        "label": "OpenFreeMap",
+        "tag": "a",
+        "href": "",
+        "changed": false,
+        "from": "Noypi: Buhay at Bayan",
+        "to": "Noypi: Buhay at Bayan",
+        "headings": [
+          "Noypi Auto Tester",
+          "Economic evidence",
+          "Measure real activity profitability",
+          "Navigation discoveries (0)",
+          "Career and game findings (2)",
+          "Measured profitability (0)",
+          "Screens captured (1)"
+        ],
+        "evidence": [],
+        "note": "No visible content change detected"
+      }
+    ],
+    "visited": [],
+    "queue": [],
+    "lastRun": "2026-12-17T04:41:39.876Z",
+    "economics": [],
+    "economicTests": [],
+    "counters": {
+      "scans": 4,
+      "passed": 5,
+      "warnings": 2,
+      "failed": 0
+    },
+    "fullAutoRunning": true,
+    "fullAutoProgress": "Uploading report to GitHub…",
+    "activeMeasurement": null
+  }
+}
