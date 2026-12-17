@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.4.6
+// @version      1.4.7
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
@@ -20,7 +20,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.4.6';
+  const VERSION = '1.4.7';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   const MAX_PAGES = 40;
@@ -35,7 +35,7 @@
   const state = {
     startedAt: new Date().toISOString(),
     pages: {}, links: [], findings: [], errors: [], snapshots: [],
-    running: false, autoExploring: false, exploreLog: [], visited: [], queue: [], lastRun: null, economics: [], economicTests: [], counters: { scans: 0, passed: 0, warnings: 0, failed: 0 }
+    running: false, autoExploring: false, exploreLog: [], gameAudits: [], visited: [], queue: [], lastRun: null, economics: [], economicTests: [], counters: { scans: 0, passed: 0, warnings: 0, failed: 0 }
   };
 
   const readStore = () => {
@@ -56,6 +56,7 @@
   if (!Array.isArray(state.economics)) state.economics = [];
   if (!Array.isArray(state.economicTests)) state.economicTests = [];
   if (!Array.isArray(state.exploreLog)) state.exploreLog = [];
+  if (!Array.isArray(state.gameAudits)) state.gameAudits = [];
   if (!('activeMeasurement' in state)) state.activeMeasurement = null;
   state.autoExploring = false;
   state.fullAutoRunning = false;
@@ -130,6 +131,97 @@
     return rows;
   };
 
+  // Read-only, privacy-conscious snapshot of the game's exposed state and AutoPilot status.
+  // Never serializes the complete save object, chat, or arbitrary player records.
+  const auditCount = value => {
+    if (Array.isArray(value)) return value.length;
+    if (value && typeof value === 'object') return Object.keys(value).length;
+    if (typeof value === 'number') return value;
+    return value == null ? 0 : (value ? 1 : 0);
+  };
+  const workerCountFor = value => {
+    if (Array.isArray(value)) return value.length;
+    if (value && typeof value === 'object') {
+      if (Array.isArray(value.workers)) return value.workers.length;
+      if (typeof value.count === 'number') return value.count;
+      return Object.keys(value).length;
+    }
+    return typeof value === 'number' ? value : (value ? 1 : 0);
+  };
+  const readGameStateAudit = () => {
+    const G = window.GAME || null, S = G && G.S;
+    if (!S || typeof S !== 'object') return { available:false, capturedAt:now(), reason:'window.GAME.S is not available yet' };
+    const workerMap = S.workers && typeof S.workers === 'object' ? S.workers : {};
+    const fields = Array.isArray(S.fields) ? S.fields : [];
+    const livestock = S.livestock && typeof S.livestock === 'object' ? S.livestock : {};
+    const fieldRows = fields.slice(0,150).map((f,i) => {
+      const id = f && f.id != null ? String(f.id) : String(i);
+      const key = 'field:' + id, assigned = workerCountFor(workerMap[key]);
+      const pick = {};
+      for (const k of ['id','crop','type','status','stage','level','plantedAt','harvestAt']) {
+        const v = f && f[k];
+        if (['string','number','boolean'].includes(typeof v)) pick[k] = v;
+      }
+      return { id, workerCount:assigned, staffed:assigned>0, details:pick };
+    });
+    const livestockRows = Object.keys(livestock).slice(0,150).map(id => {
+      const value = livestock[id], key = 'farm:' + id, assigned = workerCountFor(workerMap[key]), details = {};
+      if (value && typeof value === 'object') for (const k of ['type','animal','kind','count','status','level','stage']) {
+        const v=value[k]; if (['string','number','boolean'].includes(typeof v)) details[k]=v;
+      }
+      return { id:String(id), workerCount:assigned, staffed:assigned>0, details };
+    });
+    const workerKeys = Object.keys(workerMap);
+    const extraWorkerSites = workerKeys.filter(k => !k.startsWith('field:') && !k.startsWith('farm:'))
+      .map(k => ({ site:k.slice(0,100), workerCount:workerCountFor(workerMap[k]) }));
+    const scalar = {};
+    for (const k of ['cash','energy','day','month','year','age','lvl','side','stall','turn']) {
+      if (typeof S[k] === 'number' || typeof S[k] === 'string' || typeof S[k] === 'boolean') scalar[k]=S[k];
+    }
+    if (S.bank && typeof S.bank === 'object') {
+      const bank={}; for (const k of ['bal','balance']) if (typeof S.bank[k] === 'number') bank[k]=S.bank[k];
+      scalar.bank=bank;
+    }
+    const counts = {
+      fields:fields.length, livestock:auditCount(livestock), workers:auditCount(workerMap),
+      bills:auditCount(S.bills), loans:auditCount(S.loans), vehicles:auditCount(S.veh),
+      licenses:Object.keys(S.lic||{}).filter(k=>!!S.lic[k]).length,
+      degrees:auditCount(S.degrees), documents:auditCount(S.docs)
+    };
+    const activityEl=document.getElementById('activity-summary');
+    const dialogs=[...document.querySelectorAll('dialog[open]')].filter(visible).map(d=>clean(d.innerText||d.textContent).slice(0,240)).filter(Boolean).slice(0,8);
+    const body=String(document.body?.innerText||'');
+    let autopilot=null;
+    try {
+      const api=window.NOYPI_BOT;
+      if(api && typeof api.status==='function') {
+        const st=api.status(), cfg=api.cfg||{};
+        autopilot={running:!!st.running,goal:st.goal||cfg.goal||null,worth:typeof st.worth==='number'?st.worth:null,
+          fields:st.fields||null,modulesOn:Array.isArray(st.modulesOn)?st.modulesOn.slice(0,50):[],
+          moduleToggles:cfg.toggles&&typeof cfg.toggles==='object'?Object.fromEntries(Object.entries(cfg.toggles).map(([k,v])=>[k,!!v])):null};
+      }
+    } catch(e) { autopilot={available:true,readError:clean(e.message).slice(0,160)}; }
+    const unstaffedFields=fieldRows.filter(x=>!x.staffed).length;
+    const unstaffedLivestock=livestockRows.filter(x=>!x.staffed).length;
+    return {
+      available:true,capturedAt:now(),scalar,counts,
+      workerCoverage:{fieldSites:fieldRows.length,staffedFields:fieldRows.length-unstaffedFields,unstaffedFields,
+        livestockSites:livestockRows.length,staffedLivestock:livestockRows.length-unstaffedLivestock,unstaffedLivestock,
+        extraWorkerSites,fieldRows,livestockRows},
+      progression:{jobPresent:!!(S.job||S.jobs),careerPresent:!!(S.career||S.profession),
+        schoolPresent:!!(S.school||S.education||S.in),jobKeys:S.job&&typeof S.job==='object'?Object.keys(S.job).slice(0,30):[],
+        jobsCount:auditCount(S.jobs),educationCount:auditCount(S.degrees)},
+      autopilot,
+      uiSignals:{activitySummary:activityEl?clean(activityEl.textContent).slice(0,160):'',
+        openDialogs:dialogs,saveSyncPaused:/save\\s*sync\\s*paused/i.test(body)}
+    };
+  };
+  const recordGameAudit = audit => {
+    if(!audit) return;
+    state.gameAudits.unshift({time:now(),url:location.href,audit});
+    if(state.gameAudits.length>100) state.gameAudits.length=100;
+  };
+
   const getPageData = () => {
     const title = clean(document.title);
     const headings = [...document.querySelectorAll('h1,h2,h3,h4,[role="heading"]')].filter(visible).map(textOf).filter(Boolean);
@@ -167,6 +259,7 @@
       inputs, bodyText, categories, brokenImages, emptyButtons, duplicateLinkCount: duplicateLinks.length,
       documentReady: document.readyState, viewport: { width: innerWidth, height: innerHeight },
       economyCandidates: extractEconomyCandidates(bodyText, location.href),
+      gameStateAudit: readGameStateAudit(),
       appMeta: { description: document.querySelector('meta[name="description"]')?.content || '', lang: document.documentElement.lang || '' }
     };
   };
@@ -174,6 +267,7 @@
   const scanCurrentPage = () => {
     const data = getPageData();
     state.pages[data.url] = data;
+    recordGameAudit(data.gameStateAudit);
     state.counters.scans++;
     state.lastRun = now();
     addFinding('pass', 'Page scan', `Scanned "${data.title || data.url}"`, data.url,
@@ -323,7 +417,7 @@
             const after=pageFingerprint();
             const changed=JSON.stringify(before)!==JSON.stringify(after);
             if(changed) {
-              const data=getPageData(); state.pages[data.url+'#nav-'+encodeURIComponent(item.label)+'-'+inspected]=data;
+              const data=getPageData(); state.pages[data.url+'#nav-'+encodeURIComponent(item.label)+'-'+inspected]=data; recordGameAudit(data.gameStateAudit);
               state.counters.scans++; state.lastRun=now(); inspected++;
             }
             state.exploreLog.unshift({time:now(),label:item.label,tag:item.tag,href:item.href||'',changed,from:before.title,to:after.title,headings:after.headings.slice(0,20),evidence:extractEconomyCandidates(after.bodyText,after.url).slice(0,30),note:changed?'Navigation changed visible game content':'No visible content change detected'});
@@ -671,6 +765,27 @@
     summary.append(el('div','',`Potential income mentions: ${inc.length} · Cost mentions: ${costs.length} · Balance/other: ${bal.length}`));
     summary.append(el('p','muted','These are amounts found on-screen, not verified payouts. Profit-per-hour requires measured gameplay results.'));
     panel.append(summary);
+
+    panel.append(el('h3','','Game-State Audit'));
+    const ga=(state.gameAudits||[])[0]?.audit || readGameStateAudit();
+    const auditCard=el('div','card');
+    if(!ga.available) auditCard.append(el('p','muted','Game state is not available. Open a loaded character and run the audit again.'));
+    else {
+      const wc=ga.workerCoverage||{};
+      auditCard.append(el('b','',`State captured: ${ga.capturedAt||'now'}`));
+      auditCard.append(el('p','',`Fields: ${wc.fieldSites||0} · staffed: ${wc.staffedFields||0} · unstaffed: ${wc.unstaffedFields||0}`));
+      auditCard.append(el('p','',`Livestock sites: ${wc.livestockSites||0} · staffed: ${wc.staffedLivestock||0} · unstaffed: ${wc.unstaffedLivestock||0}`));
+      auditCard.append(el('p','',`Cash: ${ga.scalar?.cash??'n/a'} · Bank: ${ga.scalar?.bank?.bal??ga.scalar?.bank?.balance??'n/a'} · Energy: ${ga.scalar?.energy??'n/a'}`));
+      auditCard.append(el('p','muted',`Bills: ${ga.counts?.bills??0} · Loans: ${ga.counts?.loans??0} · Vehicles: ${ga.counts?.vehicles??0} · Licenses: ${ga.counts?.licenses??0} · Degrees: ${ga.counts?.degrees??0}`));
+      if(ga.autopilot) auditCard.append(el('p','muted',`AutoPilot: ${ga.autopilot.running?'RUNNING':'PAUSED/NOT FOUND'} · Goal: ${ga.autopilot.goal||'n/a'} · Modules on: ${(ga.autopilot.modulesOn||[]).join(', ')||'none'}`));
+      else auditCard.append(el('p','muted','AutoPilot status was not available on this page.'));
+      if(ga.uiSignals?.saveSyncPaused) auditCard.append(el('p','warning','Save Sync Paused warning detected on screen.'));
+      if(ga.uiSignals?.openDialogs?.length) auditCard.append(el('p','muted','Open dialogs: '+ga.uiSignals.openDialogs.join(' | ')));
+      auditCard.append(el('p','muted',`Game-state snapshots captured: ${(state.gameAudits||[]).length}. Only selected fields and counts are recorded; raw save/chat data is excluded.`));
+      const unstaffed=[...(wc.fieldRows||[]).filter(x=>!x.staffed).map(x=>'Field '+x.id),...(wc.livestockRows||[]).filter(x=>!x.staffed).map(x=>'Livestock '+x.id)];
+      if(unstaffed.length) auditCard.append(el('p','warning','Unstaffed tracked sites: '+unstaffed.slice(0,30).join(', ')));
+    }
+    panel.append(auditCard);
 
     panel.append(el('h3','','Measure real activity profitability'));
     const tracker=el('div','card');
