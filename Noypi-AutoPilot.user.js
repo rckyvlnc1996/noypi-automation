@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi AutoPilot
 // @namespace    noypi-bot
-// @version      9.9.3
+// @version      9.9.4
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @description  Plays Noypi: Buhay at Bayan on its own. Smart, safety-first automation with independent module toggles and presets. Role-model character: no crime, no gambling, no bothering other players - ever.
@@ -2128,6 +2128,51 @@
       '</div>';
     document.body.append(p);
     applyLook();
+    // Drag from the title area; preserve the last position independently of QA.
+    const posKey = 'noypi-bot-panel-position';
+    const title = $('noypi-bot-title');
+    title.style.touchAction = 'none';
+    title.style.userSelect = 'none';
+    title.style.webkitUserSelect = 'none';
+    let panelDrag = null, suppressTitleClick = false;
+    const applyPanelPosition = (left, top) => {
+      const x=Math.max(0,Math.min(innerWidth-p.offsetWidth,left));
+      const y=Math.max(0,Math.min(innerHeight-p.offsetHeight,top));
+      p.style.setProperty('left',x+'px','important');
+      p.style.setProperty('top',y+'px','important');
+      p.style.setProperty('right','auto','important');
+      p.style.setProperty('bottom','auto','important');
+      return {left:x,top:y};
+    };
+    try {
+      const saved=JSON.parse(localStorage.getItem(posKey)||'null');
+      if(saved && Number.isFinite(saved.left) && Number.isFinite(saved.top))
+        applyPanelPosition(saved.left,saved.top);
+    } catch (_) {}
+    title.addEventListener('pointerdown',e=>{
+      if(e.pointerType==='mouse' && e.button!==0) return;
+      const r=p.getBoundingClientRect();
+      panelDrag={id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left,top:r.top,moved:false};
+      try { title.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    title.addEventListener('pointermove',e=>{
+      if(!panelDrag || panelDrag.id!==e.pointerId) return;
+      const dx=e.clientX-panelDrag.x,dy=e.clientY-panelDrag.y;
+      if(!panelDrag.moved && Math.hypot(dx,dy)<6) return;
+      panelDrag.moved=true; suppressTitleClick=true;
+      applyPanelPosition(panelDrag.left+dx,panelDrag.top+dy);
+    });
+    const finishPanelDrag=e=>{
+      if(!panelDrag || panelDrag.id!==e.pointerId) return;
+      if(panelDrag.moved) {
+        const r=p.getBoundingClientRect();
+        try { localStorage.setItem(posKey,JSON.stringify({left:r.left,top:r.top})); } catch (_) {}
+        setTimeout(()=>{suppressTitleClick=false;},0);
+      }
+      panelDrag=null;
+    };
+    title.addEventListener('pointerup',finishPanelDrag);
+    title.addEventListener('pointercancel',finishPanelDrag);
     const setMin = (min) => {
       $('noypi-bot-body').hidden = min;
       $('noypi-bot-gear').style.display = min ? 'none' : '';
@@ -2138,7 +2183,7 @@
       try { localStorage.setItem('noypi-bot-min', min ? '1' : ''); } catch (e) {}
     };
     $('noypi-bot-min').onclick = () => setMin(!$('noypi-bot-body').hidden);
-    $('noypi-bot-title').onclick = () => { if ($('noypi-bot-body').hidden) setMin(false); };
+    $('noypi-bot-title').onclick = () => { if (suppressTitleClick) return; if ($('noypi-bot-body').hidden) setMin(false); };
     try { if (localStorage.getItem('noypi-bot-min')) setMin(true); } catch (e) {}
     $('noypi-bot-rep').onclick = () => showReport();
     $('noypi-bot-dev-b').onclick = () => showDev();
