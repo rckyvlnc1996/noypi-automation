@@ -223,8 +223,7 @@
   };
   const recordGameAudit = audit => {
     if(!audit) return;
-    state.gameAudits.unshift({time:now(),url:location.href,audit});
-    if(state.gameAudits.length>100) state.gameAudits.length=100;
+    prepend('gameAudits', {time:now(),url:location.href,audit}, 100);
   };
 
   const getPageData = () => {
@@ -374,7 +373,7 @@
         state.pages[data.url + '#fetched'] = data;
         state.counters.scans++; inspected++;
         state.links.push({ url, checkedAt: now(), status: 'fetched-read-only', httpStatus: response.status });
-        state.exploreLog.unshift({ time: now(), label: 'Fetched page', tag: 'a', href: url, changed: true, from: location.href, to: data.title || url, headings: data.headings.slice(0, 20), evidence: data.economyCandidates.slice(0, 30), note: 'Same-origin HTML fetched and parsed without executing page scripts.' });
+        prepend('exploreLog', { time: now(), label: 'Fetched page', tag: 'a', href: url, changed: true, from: location.href, to: data.title || url, headings: data.headings.slice(0, 20), evidence: data.economyCandidates.slice(0, 30), note: 'Same-origin HTML fetched and parsed without executing page scripts.' }, 500);
         addUrls(data.links);
         if (state.exploreLog.length > 500) state.exploreLog.length = 500;
       } catch (e) {
@@ -429,7 +428,7 @@
             if(state.exploreLog.length>500) state.exploreLog.length=500;
             saveStore(); render();
             await sleep(250);
-          } catch(err) { state.exploreLog.unshift({time:now(),label:item.label,changed:false,error:clean(err.message)}); }
+          } catch(err) { prepend('exploreLog', {time:now(),label:item.label,changed:false,error:clean(err.message)}, 500); }
         }
       }
       addFinding('pass','Systematic exploration',`Safe navigation exploration finished: ${inspected} changed view(s) captured.`,location.href,'This is limited to visible navigation-like controls; it does not prove every hidden/locked game feature was found.');
