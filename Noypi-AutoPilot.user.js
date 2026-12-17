@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi AutoPilot
 // @namespace    noypi-bot
-// @version      9.8.4
+// @version      9.8.5
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @description  Plays Noypi: Buhay at Bayan on its own. Smart, safety-first automation with independent module toggles and presets. Role-model character: no crime, no gambling, no bothering other players - ever.
@@ -12,7 +12,7 @@
 
 
 /*
-  VERSION 9.8.4
+  VERSION 9.8.5
   - Uses QA findings to clarify that the landing-page scanner cannot discover SPA-only panels.
   - Disables automatic page reload by default and migrates older saved settings safely.
   - Stops auto-clicking the game update refresh prompt; the player decides when to refresh.
@@ -30,6 +30,7 @@
   - Extends worker-hire pending protection and failure cooldown.
   - Avoids recently empty-handed destinations for longer.
   - Adds an immediate exit for government panels exposing election actions.
+  - Adds safe incremental scrolling for long and lazily-rendered game lists across panels.
 
   WHAT IT DOES
   The game keeps a priority-sorted "what to do next" list (eat, work shift, attend
@@ -655,6 +656,44 @@
   }
 
 
+  // ---- safe incremental scanning for long / virtualized panels ----
+  // Scroll only a panel-owned overflow container. Each tick advances one viewport,
+  // then the normal handler re-queries the DOM on the next tick. This supports
+  // lists that append or render entries only after scrolling without blindly
+  // scrolling the whole page or clicking duplicate entries.
+  const panelScrollState = new WeakMap();
+  function scanMore(root, label) {
+    if (!root || !root.isConnected) return false;
+    const candidates = [root, ...[...root.querySelectorAll('*')].slice(0, 700)];
+    let target = null, bestRange = 0;
+    for (const el of candidates) {
+      if (!el || !el.isConnected) continue;
+      const range = el.scrollHeight - el.clientHeight;
+      if (range <= 12 || el.clientHeight < 60) continue;
+      let style;
+      try { style = getComputedStyle(el); } catch (e) { continue; }
+      if (!/(auto|scroll|overlay)/.test((style.overflowY || '') + ' ' + (style.overflow || ''))) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 40 || rect.height < 40) continue;
+      if (range > bestRange) { target = el; bestRange = range; }
+    }
+    if (!target) return false;
+    const maxTop = Math.max(0, target.scrollHeight - target.clientHeight);
+    const before = target.scrollTop;
+    if (before >= maxTop - 8) return false;
+    const step = Math.max(100, Math.floor(target.clientHeight * 0.72));
+    const next = Math.min(maxTop, before + step);
+    try { target.scrollTop = next; } catch (e) { return false; }
+    if (target.scrollTop <= before + 2) return false;
+    const prior = panelScrollState.get(root), now = Date.now();
+    if (!prior || prior.label !== label || now - prior.notedAt > 12000) {
+      note('scanning more ' + label + ' (' + Math.round(target.scrollTop) + '/' + Math.round(maxTop) + ')');
+      panelScrollState.set(root, { label, notedAt: now });
+    }
+    return true;
+  }
+
+
   // ---- handlers, checked in order each tick ----
 
 
@@ -718,6 +757,7 @@
     const rows = [...d.querySelectorAll('button.act')].filter(
       (b) => !AVOID.test(b.textContent) && !isSnoozed('place ' + b.textContent.slice(0, 30)) && (!gigSearch || km(b) <= CFG.gigMaxKm)
     );
+    if (!rows.length && scanMore(d, 'nearby places')) return true;
     if (gigSearch && !rows.length) {
       gigSearchUntil = 0;
       const close = [...d.querySelectorAll('button')].find((b) => /close/i.test(b.textContent));
@@ -791,6 +831,7 @@
       b.click();
       return true;
     }
+    if (scanMore(d, 'Workers')) return true;
     const close = [...d.querySelectorAll('button')].find((b) => /^(close|x|×)$/i.test(b.textContent.trim()));
     if (close) close.click(); else d.close();
     note('workers panel done');
@@ -842,6 +883,7 @@
     if (/loading rentals/i.test(d.textContent)) return true; // still loading
     const pay = CFG.toggles.payEssentials && btns.find((b) => /^(pay rent|renew|extend)/i.test(b.textContent.trim()) && !isSnoozed('rent ' + b.textContent));
     if (pay) { snooze('rent ' + pay.textContent, 5); note('rent: ' + pay.textContent.trim(), true); pay.click(); return true; }
+    if (scanMore(d, 'rentals')) return true;
     const close = btns.find((b) => /^close$/i.test(b.textContent.trim()));
     if (close) close.click(); else d.close();
     note('rentals: done');
@@ -870,6 +912,7 @@
     if (!bizStep) { close(); return true; }          // opened by someone else: leave it
     if (bizStep === 'list') {
       const manage = btns.filter((b) => /^manage$/i.test(txt(b)));
+      if ((!manage.length || bizIndex >= manage.length) && scanMore(d, 'your businesses')) return true;
       if (!manage.length || bizIndex >= manage.length) { note('business: ' + (manage.length ? 'all ' + manage.length + ' checked' : 'you own none yet')); close(); return true; }
       bizStep = 'detail'; bizDone = new Set(); manage[bizIndex++].click(); return true;
     }
@@ -888,6 +931,8 @@
         note('business: ' + what + ' (' + txt(b).slice(0, 30) + ')', true); b.click(); return true;
       }
     }
+    // Check any lower action rows before returning to the business list.
+    if (scanMore(d, 'business details')) return true;
     // done with this one: back to the list for the next business
     bizStep = 'list'; try { BusinessUI.mine(); } catch (e) { close(); }
     return true;
@@ -917,6 +962,7 @@
       if (pay && !careerDone.has('pay') && CFG.toggles.payEssentials) { careerDone.add('pay'); careerSince = Date.now(); note('school: paying tuition to start the semester', true); pay.click(); return true; }
       const st = btns.find((x) => /^(attend classes|do an assignment|take a quiz|take midterms|take finals|on-the-job training|work on thesis) \(\d+\/\d+\)/i.test(txt(x)) && !careerDone.has(txt(x)));
       if (st && energyNow() >= 20) { careerDone.add(txt(st)); careerSince = Date.now(); note('school: ' + txt(st).toLowerCase(), true); st.click(); return true; }
+      if (scanMore(d, 'school actions')) return true;
       note('school: nothing to do now'); closeIt(); careerSince = 0; return true;
     }
     const want = [[/^take the examination/i, 'took the board exam'], [/^study$/i, 'studied for the board exam'], [/^practice test/i, 'took a practice test'],
@@ -925,6 +971,7 @@
       const b = btns.find((x) => rx.test(txt(x)));
       if (b && !careerDone.has(what) && (!ok || ok())) { careerDone.add(what); careerSince = Date.now(); note('career: ' + what, true); b.click(); return true; }
     }
+    if (scanMore(d, 'career actions')) return true;
     note('career: nothing to do now'); closeIt(); careerSince = 0; return true;
   }
 
@@ -952,6 +999,7 @@
       const b = btns.find((x) => rx.test(txt(x)));
       if (b && !svcDone.has(what) && energyNow() >= 20) { svcDone.add(what); svcSince = Date.now(); note('service: ' + what, true); b.click(); return true; }
     }
+    if (scanMore(d, 'service actions')) return true;
     note('service: nothing to do now'); closeIt(); svcSince = 0; return true;
   }
 
@@ -988,6 +1036,7 @@
       if (!go) continue;
       estStep = ''; note('estate: building ' + pick.textContent.split('·')[0].trim() + ' (P' + cost.toLocaleString() + ')', true); go.click(); return true;
     }
+    if (scanMore(d, 'available land')) return true;
     note('estate: no free lot to build on'); closeIt(); estSince = 0; return true;
   }
 
@@ -1156,6 +1205,9 @@
         pickG.click(); return true;
       }
     }
+    // Long action lists may render more entries only after their own panel scrolls.
+    const actionList = $('s-acts');
+    if (actionList && scanMore(actionList, 'place actions')) return true;
     // nothing matched in this tab: try the other action-category tabs first
     const groups = $('s-groups');
     if (groups && !groups.hidden) {
@@ -1363,6 +1415,9 @@
       go.click();
       return true;
     }
+    // Explore tasks can also be a scrollable / incrementally-rendered list.
+    const exploreList = $('explore-actions');
+    if (exploreList && scanMore(exploreList, 'Explore tasks')) return true;
     // nothing useful on the list: fish at a pinned water spot, else go find gigs
     if (lowE) { foodTrip(); return true; }
     if (!fishTrip()) gigTrip();
