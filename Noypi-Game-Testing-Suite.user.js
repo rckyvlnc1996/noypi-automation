@@ -64,6 +64,12 @@
 
   const now = () => new Date().toISOString();
   const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
+  // Restore malformed/legacy persisted collections before any history writes.
+  const prepend = (key, item, limit = 500) => {
+    if (!Array.isArray(state[key])) state[key] = [];
+    state[key].unshift(item);
+    if (state[key].length > limit) state[key].length = limit;
+  };
   const unique = arr => [...new Set(arr)];
   const safeUrl = raw => {
     try {
@@ -75,7 +81,7 @@
   };
   const addFinding = (severity, category, message, url = location.href, detail = '') => {
     const item = { id: 'F' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), time: now(), severity, category, message, url, detail };
-    state.findings.unshift(item);
+    prepend('findings', item, 500);
     if (severity === 'error') state.counters.failed++;
     else if (severity === 'warning') state.counters.warnings++;
     else state.counters.passed++;
@@ -86,19 +92,18 @@
   // Capture runtime errors without interrupting the game.
   window.addEventListener('error', e => {
     const item = { time: now(), type: 'runtime', message: clean(e.message || 'Resource/runtime error'), source: e.filename || location.href, line: e.lineno || 0 };
-    state.errors.unshift(item); addFinding('error', 'JavaScript error', item.message, item.source, 'Line: ' + item.line);
+    prepend('errors', item, 200); addFinding('error', 'JavaScript error', item.message, item.source, 'Line: ' + item.line);
   }, true);
   window.addEventListener('unhandledrejection', e => {
     const msg = clean(e.reason && (e.reason.message || e.reason) || 'Unhandled promise rejection');
-    state.errors.unshift({ time: now(), type: 'promise', message: msg, source: location.href });
+    prepend('errors', { time: now(), type: 'promise', message: msg, source: location.href }, 200);
     addFinding('error', 'Unhandled promise', msg);
   });
   const originalConsoleError = console.error.bind(console);
   console.error = (...args) => {
     try {
       const msg = clean(args.map(x => x && x.message ? x.message : String(x)).join(' '));
-      state.errors.unshift({ time: now(), type: 'console', message: msg, source: location.href });
-      if (state.errors.length > 200) state.errors.length = 200;
+      prepend('errors', { time: now(), type: 'console', message: msg, source: location.href }, 200);
       saveStore();
     } catch (_) {}
     originalConsoleError(...args);
@@ -420,7 +425,7 @@
               const data=getPageData(); state.pages[data.url+'#nav-'+encodeURIComponent(item.label)+'-'+inspected]=data; recordGameAudit(data.gameStateAudit);
               state.counters.scans++; state.lastRun=now(); inspected++;
             }
-            state.exploreLog.unshift({time:now(),label:item.label,tag:item.tag,href:item.href||'',changed,from:before.title,to:after.title,headings:after.headings.slice(0,20),evidence:extractEconomyCandidates(after.bodyText,after.url).slice(0,30),note:changed?'Navigation changed visible game content':'No visible content change detected'});
+            prepend('exploreLog', {time:now(),label:item.label,tag:item.tag,href:item.href||'',changed,from:before.title,to:after.title,headings:after.headings.slice(0,20),evidence:extractEconomyCandidates(after.bodyText,after.url).slice(0,30),note:changed?'Navigation changed visible game content':'No visible content change detected'});
             if(state.exploreLog.length>500) state.exploreLog.length=500;
             saveStore(); render();
             await sleep(250);
@@ -487,7 +492,7 @@
     }
     const net = gross - expense;
     const test = { id:'E'+Date.now().toString(36), time:now(), activity:name, grossIncome:gross, totalCost:expense, netProfit:net, minutes:mins, energy:energyUsed, profitPerHour:net/(mins/60), roiPercent:expense > 0 ? (net/expense)*100 : null, notes:clean(notes), source:'manual measured test' };
-    state.economicTests.unshift(test);
+    prepend('economicTests', test, 200);
     if (state.economicTests.length > 500) state.economicTests.length = 500;
     saveStore(); render();
     addFinding('pass', 'Economic test', `${name}: net ${net >= 0 ? 'profit' : 'loss'} ₱${Math.abs(net).toLocaleString('en-PH')}; estimated ₱${test.profitPerHour.toLocaleString('en-PH',{maximumFractionDigits:2})}/hour.`, location.href, JSON.stringify(test,null,2));
@@ -540,7 +545,7 @@
       source:'screen-delta measured', startPage:active.startPage, endPage:location.href,
       energyBefore:active.before.energy, energyAfter:after.energy
     };
-    state.economicTests.unshift(test);
+    prepend('economicTests', test, 200);
     if (state.economicTests.length>500) state.economicTests.length=500;
     state.activeMeasurement=null;
     saveStore(); render();
