@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.5.4
+// @version      1.5.5
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.5.4';
+  const VERSION = '1.5.5';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -57,10 +57,10 @@
   };
   const prior = readStore();
   if (prior && typeof prior === 'object') Object.assign(state, prior, { running: false });
-  if (!Array.isArray(state.economics)) state.economics = [];
-  if (!Array.isArray(state.economicTests)) state.economicTests = [];
-  if (!Array.isArray(state.exploreLog)) state.exploreLog = [];
-  if (!Array.isArray(state.gameAudits)) state.gameAudits = [];
+  for (const key of ['pages','links','findings','errors','snapshots','economics','economicTests','exploreLog','gameAudits','visited','queue']) {
+    if (!Array.isArray(state[key])) state[key] = [];
+  }
+  if (!state.pages || typeof state.pages !== 'object' || Array.isArray(state.pages)) state.pages = {};
   if (!('activeMeasurement' in state)) state.activeMeasurement = null;
   state.autoExploring = false;
   state.fullAutoRunning = false;
@@ -70,6 +70,8 @@
   const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
   // Restore malformed/legacy persisted collections before any history writes.
   const prepend = (key, item, limit = 500) => {
+    // Revalidate on every write: legacy storage or an older open tab may replace
+    // a collection after startup. Never let malformed history abort a full run.
     const list = Array.isArray(state[key]) ? state[key] : [];
     list.unshift(item);
     if (list.length > limit) list.length = limit;
@@ -424,48 +426,72 @@
   };
 
 
-  // Deep, read-only viewport scan. Scrolls game-owned containers, samples each
-  // viewport, merges unique controls/content, then restores original positions.
-  // It never clicks buttons or triggers game actions.
+  // Deep, read-only viewport scan. Detects real overflow regions, samples nested
+  // and virtualized lists, then restores every original scroll position.
   const scanCurrentPageDeep = async () => {
     const base = getPageData();
-    const all = [document.scrollingElement, ...[...document.querySelectorAll('body *')].slice(0,1800)];
-    const targets = all.filter((el,i,a) => el && a.indexOf(el)===i &&
-      !el.closest('#noypi-qa-panel,#noypi-qa-launch') &&
-      el.scrollHeight-el.clientHeight>80 && el.clientHeight>80 && el.clientWidth>80).slice(0,12);
-    const saved = targets.map(el=>({el,top:el.scrollTop,left:el.scrollLeft}));
-    const merge = (key,value) => {
-      const seen = new Set((base[key]||[]).map(x=>JSON.stringify(x)));
-      for (const item of value||[]) { const k=JSON.stringify(item); if(!seen.has(k)){seen.add(k);base[key].push(item);} }
+    const nodes = [document.scrollingElement,document.documentElement,document.body,
+      ...[...document.querySelectorAll('body *')].slice(0,2600)];
+    const seenNodes = new Set(), candidates = [];
+    for (const el of nodes) {
+      if (!el || seenNodes.has(el) || !el.isConnected) continue;
+      seenNodes.add(el);
+      if (el.closest && el.closest('#noypi-qa-panel,#noypi-qa-launch')) continue;
+      const max = Math.max(0,el.scrollHeight-el.clientHeight);
+      if (max<=80 || el.clientHeight<80 || el.clientWidth<80) continue;
+      let style; try { style=getComputedStyle(el); } catch (_) { continue; }
+      const overflow=(style.overflowY||'')+' '+(style.overflow||'');
+      const docScroller=el===document.scrollingElement||el===document.documentElement||el===document.body;
+      if (!docScroller && !/(auto|scroll|overlay)/i.test(overflow)) continue;
+      const rect=el.getBoundingClientRect();
+      if (!docScroller && (rect.width<80||rect.height<80||style.display==='none'||style.visibility==='hidden')) continue;
+      let depth=0,p=el; while(p&&depth<30){depth++;p=p.parentElement;}
+      candidates.push({el,max,depth,area:Math.max(1,rect.width*rect.height)});
+    }
+    candidates.sort((a,b)=>b.depth-a.depth||b.max-a.max||b.area-a.area);
+    const targets=candidates.slice(0,16).map(x=>x.el);
+    const saved=targets.map(el=>({el,top:el.scrollTop,left:el.scrollLeft}));
+    const merge=(key,value)=>{
+      const seen=new Set((base[key]||[]).map(x=>JSON.stringify(x)));
+      for(const item of value||[]){const k=JSON.stringify(item);if(!seen.has(k)){seen.add(k);base[key].push(item);}}
     };
-    let samples=0;
+    let samples=0,moved=0; const maxSamples=120;
     try {
-      for (const target of targets) {
+      for(const target of targets){
         const max=Math.max(0,target.scrollHeight-target.clientHeight);
-        const step=Math.max(100,Math.floor(target.clientHeight*.75));
-        for(let pos=0;pos<=max+2 && samples<80;pos+=step) {
-          target.scrollTop=Math.min(pos,max);
-          await sleep(90);
+        const step=Math.max(100,Math.floor(target.clientHeight*.70));
+        const positions=[0]; for(let pos=step;pos<max;pos+=step)positions.push(pos);
+        if(max>0)positions.push(max);
+        for(const pos of unique(positions)){
+          if(samples>=maxSamples)break;
+          const before=target.scrollTop;
+          try{target.scrollTop=Math.min(pos,max);}catch(_){}
+          await sleep(140);
+          if(Math.abs(target.scrollTop-before)>2)moved++;
           const part=getPageData(); samples++;
-          for(const key of ['headings','buttons','links','inputs','brokenImages','emptyButtons']) merge(key,part[key]);
-          if(part.bodyText && !base.bodyText.includes(part.bodyText)) base.bodyText=(base.bodyText+'\n'+part.bodyText).slice(0,60000);
-          if(pos>=max) break;
+          for(const key of ['headings','buttons','links','inputs','brokenImages','emptyButtons'])merge(key,part[key]);
+          if(part.bodyText && part.bodyText!==base.bodyText)base.bodyText=(base.bodyText+'\n'+part.bodyText).slice(0,90000);
         }
+        if(samples>=maxSamples)break;
+      }
+      if(!targets.length){
+        const part=getPageData(); samples++;
+        for(const key of ['headings','buttons','links','inputs','brokenImages','emptyButtons'])merge(key,part[key]);
       }
     } finally {
-      for(const p of saved) { try { p.el.scrollTop=p.top; p.el.scrollLeft=p.left; } catch(_){} }
+      for(const p of saved){try{p.el.scrollTop=p.top;p.el.scrollLeft=p.left;}catch(_){}}
     }
     base.headings=unique(base.headings);
     base.links=unique(base.links.map(x=>JSON.stringify(x))).map(x=>JSON.parse(x));
-    base.deepScan={enabled:true,scrollContainers:targets.length,viewportSamples:samples,restoredScrollPositions:true};
-    state.pages[base.url]=base;
-    recordGameAudit(base.gameStateAudit);
-    state.counters.scans++;
-    state.lastRun=now();
-    addFinding('pass','Deep page scan','Scanned '+samples+' viewport positions across '+targets.length+' scrollable area(s).',base.url,
-      base.headings.length+' headings, '+base.links.length+' links, '+base.buttons.length+' buttons, '+base.inputs.length+' inputs. Scroll positions restored; no game actions clicked.');
-    saveStore(); render();
-    return base;
+    base.deepScan={enabled:true,detectedScrollContainers:candidates.length,scrollContainers:targets.length,
+      viewportSamples:samples,successfulScrollMoves:moved,restoredScrollPositions:true,maxSamples,
+      coverage:targets.length?'scrollable regions sampled':'no qualifying scrollable overflow regions found'};
+    state.pages[base.url]=base; recordGameAudit(base.gameStateAudit);
+    state.counters.scans++; state.lastRun=now();
+    addFinding(targets.length?'pass':'warning','Deep page scan',
+      'Scanned '+samples+' viewport position(s); detected '+candidates.length+' scrollable region(s), sampled '+targets.length+', moved '+moved+' time(s).',
+      base.url,base.deepScan.coverage+'. '+base.headings.length+' headings, '+base.links.length+' links, '+base.buttons.length+' buttons, '+base.inputs.length+' inputs. Positions restored; no game actions clicked.');
+    saveStore(); render(); return base;
   };
 
   const scanCurrentPage = () => {
@@ -512,7 +538,7 @@
 
   const checkLinks = async () => {
     const urls = unique(Object.values(state.pages).flatMap(p => (p.links || []).map(l => l.href).filter(Boolean))).slice(0, MAX_LINK_CHECKS);
-    if (!urls.length) return addFinding('warning', 'Link check', 'No same-site links found. Scan a page first.');
+    if (!urls.length) return addFinding('pass', 'Link check', 'No same-site links were present in the scanned view; there was nothing to verify.');
     let done = 0;
     for (const url of urls) {
       try {
@@ -754,8 +780,17 @@
       ['Work schedule or energy cost', ['schedule','shift','energy','hours','cooldown']]
     ];
     const report = checks.map(([label, words]) => ({ area: label, evidence: words.filter(w => all.includes(w)), status: words.some(w => all.includes(w)) ? 'evidence found' : 'not found in scanned pages' }));
-    addFinding('pass', 'Career audit', `Career-related terms found: ${found.join(', ') || 'none'}`, location.href, JSON.stringify(report, null, 2));
-    return report;
+    const sourceNames=(state.sourceAudit?.modules||[]).flatMap(m=>[
+      ...(m.stateProperties||[]).map(name=>({module:m.id,kind:'state',name})),
+      ...(m.functionNames||[]).map(name=>({module:m.id,kind:'function',name}))
+    ]);
+    const careerSymbols=sourceNames.filter(x=>/career|profession|job|work|employ|promotion|promot|rank|skill|level|license|diploma|exam|salary|wage|pay|experience|xp/i.test(x.name));
+    const economySymbols=sourceNames.filter(x=>/money|cash|wallet|bank|salary|wage|pay|income|revenue|profit|expense|cost|price|business|market|rent|tax|interest|capital/i.test(x.name));
+    const enriched={visibleEvidence:report,sourceEvidence:{careerSymbolCount:careerSymbols.length,economySymbolCount:economySymbols.length,
+      careerSymbols:careerSymbols.slice(0,120),economySymbols:economySymbols.slice(0,120),
+      note:'Symbol names are discovery clues only; they do not prove a feature is active or unlocked.'}};
+    addFinding('pass','Career audit',`Career-related terms found: ${found.join(', ') || 'none'}; ${careerSymbols.length} relevant source symbols discovered.`,location.href,JSON.stringify(enriched,null,2));
+    return enriched;
   };
 
   const economyAudit = () => {
