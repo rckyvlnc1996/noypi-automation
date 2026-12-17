@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.8.0
+// @version      1.8.1
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Full-coverage screen, workflow, career, farming, and read-only system investigation suite.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.8.0';
+  const VERSION = '1.8.1';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
