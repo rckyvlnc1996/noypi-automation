@@ -689,7 +689,7 @@
     }).filter(Boolean);
     const knownUrls=new Set(known.map(x=>x.url));
     const runtimeModules=available.filter(raw=>{
-      try { const u=new URL(raw,location.href); return u.origin===ORIGIN && /\\.(js|mjs)$/i.test(u.pathname); } catch(_) { return false; }
+      try { const u=new URL(raw,location.href); return u.origin===ORIGIN && /\.(js|mjs)$/i.test(u.pathname); } catch(_) { return false; }
     }).filter(url=>!knownUrls.has(url)).map(url=>({id:'runtime:'+new URL(url,location.href).pathname.split('/').pop(),url,discoveryType:'runtime-discovered'}));
     const selected=[...known,...runtimeModules].slice(0,MAX_SOURCE_MODULES);
     const fingerprint = selected.map(x=>x.url).join('|');
