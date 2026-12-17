@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.4.9
+// @version      1.5.0
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
@@ -12,6 +12,7 @@
 // @grant        GM_setValue
 // @grant        GM_download
 // @grant        GM_xmlhttpRequest
+// @grant        unsafeWindow
 // @connect      noypi.pedronank.workers.dev
 // @connect      api.github.com
 // ==/UserScript==
@@ -20,9 +21,12 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.4.9';
+  const VERSION = '1.5.0';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
+  // With GM_* grants Tampermonkey may isolate this script from page globals.
+  // unsafeWindow is the explicit bridge to the game's own JavaScript context.
+  const PAGE = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
   const MAX_PAGES = 40;
   const MAX_LINK_CHECKS = 100;
   const KEYWORDS = {
@@ -155,9 +159,82 @@
     }
     return typeof value === 'number' ? value : (value ? 1 : 0);
   };
+  // Discover only structural metadata from the page context. Never read storage values,
+  // account tokens, chat, or full save data.
+  const discoverPageRuntime = () => {
+    const match = /(game|noypi|app|state|store|save|persist|redux|zustand|firebase|supabase|react|vue|angular|database|worker)/i;
+    const globalCandidates = [];
+    try {
+      for (const name of Object.getOwnPropertyNames(PAGE)) {
+        if (!match.test(name)) continue;
+        let kind = 'accessor', childKeys = [];
+        try {
+          const desc = Object.getOwnPropertyDescriptor(PAGE, name);
+          if (desc && Object.prototype.hasOwnProperty.call(desc, 'value')) {
+            const value = desc.value;
+            kind = value === null ? 'null' : typeof value;
+            if (value && (kind === 'object' || kind === 'function')) {
+              childKeys = Object.getOwnPropertyNames(value).filter(k => match.test(k)).slice(0, 18);
+            }
+          }
+        } catch (_) {}
+        globalCandidates.push({ name:String(name).slice(0,100), type:kind, matchingChildKeys:childKeys });
+        if (globalCandidates.length >= 60) break;
+      }
+    } catch (_) {}
+    const scriptFiles = [];
+    const addScript = raw => {
+      try {
+        const u = new URL(raw, location.href);
+        const path = u.origin + u.pathname;
+        if (/\.(js|mjs)$/i.test(u.pathname) && !scriptFiles.includes(path)) scriptFiles.push(path);
+      } catch (_) {}
+    };
+    try { for (const el of [...document.scripts].slice(0,80)) if (el.src) addScript(el.src); } catch (_) {}
+    try {
+      for (const entry of PAGE.performance.getEntriesByType('resource')) {
+        try { if (/\.(js|mjs)$/i.test(new URL(entry.name, location.href).pathname)) addScript(entry.name); } catch (_) {}
+        if (scriptFiles.length >= 60) break;
+      }
+    } catch (_) {}
+    const storageKeyNames = [];
+    const readStorageNames = store => {
+      try {
+        for (let i=0; i<store.length; i++) {
+          const key=store.key(i);
+          if (key && /(noypi|game|save|state|persist|firebase|redux|zustand)/i.test(key)) storageKeyNames.push(String(key).slice(0,100));
+        }
+      } catch (_) {}
+    };
+    try { readStorageNames(PAGE.localStorage); } catch (_) {}
+    try { readStorageNames(PAGE.sessionStorage); } catch (_) {}
+    const frameworkMarkers = [];
+    try {
+      for (const el of [...document.querySelectorAll('#root,[data-v-app],[ng-version],body')].slice(0,12)) {
+        const props=Object.getOwnPropertyNames(el).filter(k=>/^(__react|__vue|__ng|_reactRoot)/i.test(k));
+        if (props.length) frameworkMarkers.push({element:el.id || el.tagName.toLowerCase(),properties:props.slice(0,8)});
+      }
+    } catch (_) {}
+    return {
+      accessContext: PAGE === window ? 'same-window fallback' : 'unsafeWindow page context',
+      globalCandidates, scriptFiles:scriptFiles.slice(0,60),
+      storageKeyNames:[...new Set(storageKeyNames)].slice(0,40), frameworkMarkers
+    };
+  };
+
   const readGameStateAudit = () => {
-    const G = window.GAME || null, S = G && G.S;
-    if (!S || typeof S !== 'object') return { available:false, capturedAt:now(), reason:'window.GAME.S is not available yet' };
+    const discovery = discoverPageRuntime();
+    let G = null, S = null;
+    try { G = PAGE.GAME || null; S = G && G.S; } catch (_) {}
+    if (!S || typeof S !== 'object') {
+      const gameKeys = [];
+      try { if (G && typeof G === 'object') gameKeys.push(...Object.getOwnPropertyNames(G).slice(0,80)); } catch (_) {}
+      return {
+        available:false, capturedAt:now(),
+        reason:G ? 'Page GAME object exists but GAME.S is missing or not an object' : 'Page GAME global not found',
+        gameKeys, discovery
+      };
+    }
     const workerMap = S.workers && typeof S.workers === 'object' ? S.workers : {};
     const fields = Array.isArray(S.fields) ? S.fields : [];
     const livestock = S.livestock && typeof S.livestock === 'object' ? S.livestock : {};
@@ -200,7 +277,7 @@
     const body=String(document.body?.innerText||'');
     let autopilot=null;
     try {
-      const api=window.NOYPI_BOT;
+      const api=PAGE.NOYPI_BOT;
       if(api && typeof api.status==='function') {
         const st=api.status(), cfg=api.cfg||{};
         autopilot={running:!!st.running,goal:st.goal||cfg.goal||null,worth:typeof st.worth==='number'?st.worth:null,
@@ -776,8 +853,17 @@
     panel.append(el('h3','','Game-State Audit'));
     const ga=(state.gameAudits||[])[0]?.audit || readGameStateAudit();
     const auditCard=el('div','card');
-    if(!ga.available) auditCard.append(el('p','muted','Game state is not available. Open a loaded character and run the audit again.'));
-    else {
+    if(!ga.available) {
+      auditCard.append(el('p','muted',ga.reason || 'Game state is not available.'));
+      if (ga.discovery) {
+        const d=ga.discovery;
+        auditCard.append(el('p','muted','Page access: '+d.accessContext));
+        if (d.globalCandidates?.length) auditCard.append(el('p','muted','Candidate page globals: '+d.globalCandidates.map(x=>x.name+' ['+x.type+(x.matchingChildKeys?.length?'; '+x.matchingChildKeys.join(', '):'')+']').join(' · ').slice(0,1800)));
+        if (d.scriptFiles?.length) auditCard.append(el('p','muted','Loaded JS files: '+d.scriptFiles.join(' · ').slice(0,2200)));
+        if (d.frameworkMarkers?.length) auditCard.append(el('p','muted','Framework markers: '+JSON.stringify(d.frameworkMarkers).slice(0,900)));
+        if (d.storageKeyNames?.length) auditCard.append(el('p','muted','Matching storage key names only (values not read): '+d.storageKeyNames.join(', ')));
+      }
+    } else {
       const wc=ga.workerCoverage||{};
       auditCard.append(el('b','',`State captured: ${ga.capturedAt||'now'}`));
       auditCard.append(el('p','',`Fields: ${wc.fieldSites||0} · staffed: ${wc.staffedFields||0} · unstaffed: ${wc.unstaffedFields||0}`));
