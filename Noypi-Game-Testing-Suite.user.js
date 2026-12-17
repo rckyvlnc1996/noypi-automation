@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.4.8
+// @version      1.4.9
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
@@ -20,7 +20,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.4.8';
+  const VERSION = '1.4.9';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   const MAX_PAGES = 40;
@@ -66,9 +66,11 @@
   const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
   // Restore malformed/legacy persisted collections before any history writes.
   const prepend = (key, item, limit = 500) => {
-    if (!Array.isArray(state[key])) state[key] = [];
-    state[key].unshift(item);
-    if (state[key].length > limit) state[key].length = limit;
+    const list = Array.isArray(state[key]) ? state[key] : [];
+    list.unshift(item);
+    if (list.length > limit) list.length = limit;
+    state[key] = list;
+    return list;
   };
   const unique = arr => [...new Set(arr)];
   const safeUrl = raw => {
@@ -222,7 +224,8 @@
     };
   };
   const recordGameAudit = audit => {
-    if(!audit) return;
+    if (!audit) return;
+    if (!Array.isArray(state.gameAudits)) state.gameAudits = [];
     prepend('gameAudits', {time:now(),url:location.href,audit}, 100);
   };
 
@@ -650,7 +653,7 @@
     if (!confirm('FULL RESET: Permanently clear all Auto Tester settings, scans, findings, errors, economic records, navigation history, and snapshots stored by this script in this browser? This does not change your game account or GitHub files.')) return;
     const fresh = {
       startedAt: now(), pages: {}, links: [], findings: [], errors: [], snapshots: [],
-      running: false, autoExploring: false, exploreLog: [], visited: [], queue: [],
+      running: false, autoExploring: false, exploreLog: [], gameAudits: [], visited: [], queue: [],
       lastRun: null, economics: [], economicTests: [],
       counters: { scans: 0, passed: 0, warnings: 0, failed: 0 },
       fullAutoRunning: false, fullAutoProgress: '', activeMeasurement: null
