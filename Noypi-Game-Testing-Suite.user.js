@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.5.2
+// @version      1.5.3
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.5.2';
+  const VERSION = '1.5.3';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -541,6 +541,109 @@
     saveStore(); render();
   };
 
+  // Read-only static audit of loaded same-origin JavaScript bundles. Source is fetched
+  // as text, never executed. Only identifier names and keyword counts are retained.
+  const SOURCE_MODULES = [
+    ['game-core','/js/game.js'],
+    ['npc-workers','/js/npc-workers.js'],
+    ['buhay-ui','/js/buhay-ui.js'],
+    ['buhay-rules','/js/buhay-rules.js'],
+    ['homestead','/js/homestead.js'],
+    ['business-rules','/js/business-rules.js'],
+    ['business-ui','/js/business-ui.js'],
+    ['estate-rules','/js/estate-rules.js'],
+    ['estate-ui','/js/estate-ui.js'],
+    ['diploma','/js/diploma.js'],
+    ['exams','/js/exams.js'],
+    ['lessons','/js/lessons.js'],
+    ['service-rules','/js/service-rules.js'],
+    ['service-ui','/js/service-ui.js'],
+    ['activity','/js/activity.js'],
+    ['money','/js/money.js'],
+    ['money-ui','/js/money-ui.js'],
+    ['next-tasks','/js/next-tasks.js'],
+    ['profile-ui','/js/profile-ui.js'],
+    ['gov-rules','/js/gov-rules.js']
+  ];
+  const SOURCE_SIGNAL_GROUPS = {
+    farmingWorkers:/worker|hire|staff|field|farm|livestock|crop|harvest|plant|paddy/ig,
+    careerEducation:/career|profession|job|license|licence|degree|school|skill|exam|diploma|promotion|rank|academy/ig,
+    economyBusiness:/cash|bank|salary|pay|wage|income|profit|cost|price|bill|rent|business|company|sale|market|revenue/ig,
+    timeAndProgress:/day|turn|hour|shift|schedule|energy|clock|cooldown|progress|level|experience|promotion/ig,
+    saveAndSync:/save|sync|persist|storage|serialize|deserialize|revision|server|cloud/ig
+  };
+  const sourceNameRelevant = name => /(worker|hire|staff|field|farm|livestock|crop|harvest|job|career|license|licence|degree|school|skill|exam|pay|bank|cash|bill|rent|business|profit|sale|market|sync|save|time|clock|task)/i.test(name);
+  const auditClientSource = async (force = false) => {
+    const discovered = discoverPageRuntime();
+    const available = (discovered.scriptFiles || []).map(x => typeof x === 'string' ? x : x.url).filter(Boolean);
+    const selected = SOURCE_MODULES.map(([id,suffix]) => {
+      const url=available.find(raw => {
+        try { const u=new URL(raw,location.href); return u.origin===ORIGIN && u.pathname.endsWith(suffix); } catch (_) { return false; }
+      });
+      return url ? {id,url} : null;
+    }).filter(Boolean);
+    const fingerprint = selected.map(x=>x.url).join('|');
+    if (!force && state.sourceAudit?.status === 'complete' && state.sourceAudit.fingerprint === fingerprint) return state.sourceAudit;
+    state.sourceAudit = {status:'running',startedAt:now(),fingerprint,selectedCount:selected.length,modules:[],summary:null};
+    saveStore(); render();
+    const modules=[];
+    const propertyRx=/(?:GAME\.S|window\.GAME\.S|\bS)\s*\.\s*([A-Za-z_$][\w$]*)/g;
+    const functionRx=/(?:function\s+([A-Za-z_$][\w$]*)\s*\(|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>))/g;
+    const globalRx=/(?:window|globalThis)\.([A-Za-z_$][\w$]*)\s*=/g;
+    const pageFetch=typeof PAGE.fetch==='function'?PAGE.fetch.bind(PAGE):fetch;
+    for (const item of selected.slice(0,20)) {
+      const entry={id:item.id,url:item.url,status:'pending',bytes:0,truncated:false,signalCounts:{},stateProperties:[],functionNames:[],globalNames:[]};
+      try {
+        const u=new URL(item.url,location.href);
+        if (u.origin !== ORIGIN || !/\.(js|mjs)$/i.test(u.pathname)) throw new Error('Skipped non-same-origin or non-JavaScript URL.');
+        const controller=new AbortController();
+        const timeout=setTimeout(()=>controller.abort(),10000);
+        let response;
+        try { response=await pageFetch(u.href,{method:'GET',credentials:'same-origin',redirect:'follow',headers:{Accept:'application/javascript, text/javascript, */*'},signal:controller.signal}); }
+        finally { clearTimeout(timeout); }
+        if (!response.ok) throw new Error('HTTP '+response.status);
+        const contentType=response.headers.get('content-type')||'';
+        if (contentType && !/(javascript|ecmascript|text\/plain|octet-stream)/i.test(contentType)) throw new Error('Skipped unexpected content type: '+contentType.slice(0,80));
+        let source=await response.text();
+        entry.bytes=source.length;
+        if (source.length>900000) { source=source.slice(0,900000); entry.truncated=true; }
+        for (const [group,rx] of Object.entries(SOURCE_SIGNAL_GROUPS)) {
+          rx.lastIndex=0; const matches=source.match(rx)||[]; entry.signalCounts[group]=matches.length;
+        }
+        const propSet=new Set(); let m;
+        propertyRx.lastIndex=0;
+        while ((m=propertyRx.exec(source)) && propSet.size<100) if(sourceNameRelevant(m[1])) propSet.add(m[1]);
+        entry.stateProperties=[...propSet];
+        const fnSet=new Set();
+        functionRx.lastIndex=0;
+        while ((m=functionRx.exec(source)) && fnSet.size<100) { const name=m[1]||m[2]; if(name && sourceNameRelevant(name)) fnSet.add(name); }
+        entry.functionNames=[...fnSet].slice(0,60);
+        const globalSet=new Set();
+        globalRx.lastIndex=0;
+        while ((m=globalRx.exec(source)) && globalSet.size<40) if(sourceNameRelevant(m[1])) globalSet.add(m[1]);
+        entry.globalNames=[...globalSet];
+        entry.status='scanned';
+        source='';
+      } catch(e) {
+        entry.status='unavailable';
+        entry.error=clean(e && e.message || e).slice(0,180);
+      }
+      modules.push(entry);
+      state.sourceAudit.modules=modules.slice();
+      saveStore(); render();
+      await sleep(80);
+    }
+    const scanned=modules.filter(x=>x.status==='scanned').length;
+    const aggregate={};
+    for (const key of Object.keys(SOURCE_SIGNAL_GROUPS)) aggregate[key]=modules.reduce((n,x)=>n+(x.signalCounts?.[key]||0),0);
+    state.sourceAudit={status:'complete',startedAt:state.sourceAudit.startedAt,completedAt:now(),fingerprint,selectedCount:selected.length,
+      scannedCount:scanned,unavailableCount:modules.length-scanned,modules,summary:aggregate};
+    addFinding(scanned?'pass':'warning','Client source audit','Read-only source audit: '+scanned+'/'+modules.length+' selected game modules scanned.',
+      location.href,'Only same-origin JavaScript was fetched as text; it was not executed. Stored output contains names/counts only, not source code.');
+    saveStore(); render();
+    return state.sourceAudit;
+  };
+
   // Systematic, conservative SPA navigation explorer. Only clicks navigation-like
   // controls; anything that could spend, transfer, apply, purchase, or alter inventory is excluded.
   const NAV_ALLOW = /^(home|map|people|mine|chat|me|profile|explore|menu|dashboard|jobs?|work|career|business|market|property|properties|bank|banking|activities|activity|education|school|training|politics|government|community|inventory|assets|finance|wallet|hospital|health|police|military|fire|settings)$/i;
@@ -857,6 +960,8 @@
       scanCurrentPage();
       state.fullAutoProgress = 'Automatically opening discovered safe pages'; saveStore(); render();
       await autoOpenDiscoveredPages();
+      state.fullAutoProgress = 'Auditing loaded game source modules (read-only)'; saveStore(); render();
+      await auditClientSource(false);
       state.fullAutoProgress = 'Exploring safe in-app navigation'; saveStore(); render();
       await autoExploreNavigation(false);
       state.fullAutoProgress = 'Auditing careers and income evidence'; saveStore(); render();
@@ -954,6 +1059,22 @@
       if(unstaffed.length) auditCard.append(el('p','warning','Unstaffed tracked sites: '+unstaffed.slice(0,30).join(', ')));
     }
     panel.append(auditCard);
+    if (state.sourceAudit) {
+      const sa=state.sourceAudit;
+      panel.append(el('h3','','Client Source Audit'));
+      const sourceCard=el('div','card');
+      sourceCard.append(el('p','', 'Status: '+sa.status+' · Modules scanned: '+(sa.scannedCount||0)+'/'+(sa.selectedCount||0)+' · Unavailable: '+(sa.unavailableCount||0)));
+      if (sa.summary) sourceCard.append(el('p','muted','Source signal counts (occurrences, not execution counts): '+Object.entries(sa.summary).map(([k,v])=>k+': '+v).join(' · ')));
+      (sa.modules||[]).forEach(mod=>{
+        sourceCard.append(el('b','',mod.id+' · '+mod.status+' · '+mod.bytes+' chars'));
+        if(mod.error) sourceCard.append(el('p','warning',mod.error));
+        if(mod.stateProperties?.length) sourceCard.append(el('p','muted','State properties: '+mod.stateProperties.join(', ')));
+        if(mod.functionNames?.length) sourceCard.append(el('p','muted','Relevant functions: '+mod.functionNames.join(', ')));
+        if(mod.globalNames?.length) sourceCard.append(el('p','muted','Global APIs: '+mod.globalNames.join(', ')));
+      });
+      sourceCard.append(action('Rescan client source modules',()=>auditClientSource(true)));
+      panel.append(sourceCard);
+    }
     if (state.runtimeDiagnostics) {
       const rd=state.runtimeDiagnostics;
       panel.append(el('h3','','Runtime Diagnostics'));
