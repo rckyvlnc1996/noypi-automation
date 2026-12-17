@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.7.2
+// @version      1.7.3
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Full-coverage screen, workflow, career, farming, and read-only system investigation suite.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.7.2';
+  const VERSION = '1.7.3';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -343,7 +343,14 @@
     state.runtimeDiagnostics = {
       capturedAt:now(), accessContext:discovery.accessContext, discovery,
       gameKeys:objectShape(G,100), stateKeys:objectShape(S,160),
-      keyGroups:Object.keys(S).filter(k=>/(job|career|school|educ|degree|licen|field|farm|worker|skill|profession|business|company|property|bank|veh|bill|loan|family|home)/i.test(k)).slice(0,100),
+      keyGroups:Object.keys(S).filter(k=>/(job|career|school|educ|degree|licen|field|farm|worker|skill|profession|business|company|property|bank|veh|bill|loan|family|home|seminar|session|course|training|service|politic|election)/i.test(k)).slice(0,140),
+      relevantStateShapes:Object.keys(S).filter(k=>/(job|career|school|educ|degree|licen|field|farm|worker|skill|profession|business|company|property|bank|veh|bill|loan|family|home|seminar|session|course|training|service|politic|election)/i.test(k)).slice(0,100).map(k=>{
+        let value;try{value=S[k];}catch(_){value=null;}
+        return {key:k,shape:objectShape(value,70),nestedShapes:value&&typeof value==='object'?Object.keys(value).slice(0,40).map(child=>{
+          let nested;try{nested=value[child];}catch(_){nested=null;}
+          return {key:String(child).slice(0,100),shape:objectShape(nested,35)};
+        }):[]};
+      }),
       jobShape:objectShape(S.job,50), jobPreview:scalarPreview(S.job,['id','name','type','lv','pay','gov','days','at','place','town','region','sh','adv','chg']),
       fieldSampleShapes:fields.slice(0,3).map(f=>objectShape(f,60)),
       workerMapSample:Object.entries(workerMap).slice(0,8).map(([key,value])=>({site:String(key).slice(0,100),shape:objectShape(value,20),assignedCount:workerCountFor(value)})),
