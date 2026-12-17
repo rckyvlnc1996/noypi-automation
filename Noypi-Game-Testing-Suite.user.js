@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.5.8
+// @version      1.5.9
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.5.8';
+  const VERSION = '1.5.9';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -1056,7 +1056,7 @@
 
   const style = document.createElement('style');
   style.textContent = `
-  #noypi-qa-launch{position:fixed;z-index:2147483646;right:10px;bottom:14px;background:#172554;color:#fff;border:0;border-radius:24px;padding:12px 16px;font:600 14px system-ui;box-shadow:0 3px 14px #0005}
+  #noypi-qa-launch{position:fixed;z-index:2147483646;right:10px;bottom:14px;background:#172554;color:#fff;border:0;border-radius:24px;padding:12px 16px;font:600 14px system-ui;box-shadow:0 3px 14px #0005;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
   #noypi-qa-panel{position:fixed;z-index:2147483647;inset:0;background:#0b1220;color:#e5e7eb;font:14px system-ui;display:none;overflow:auto;padding:12px;box-sizing:border-box}
   #noypi-qa-panel *{box-sizing:border-box} #noypi-qa-panel .top{display:flex;align-items:center;gap:8px;position:sticky;top:-12px;background:#0b1220;padding:10px 0;z-index:2}
   #noypi-qa-panel h2{font-size:18px;margin:4px 0} #noypi-qa-panel h3{font-size:15px;margin:14px 0 8px}
@@ -1076,7 +1076,48 @@
     const launch = document.createElement('button'); launch.id='noypi-qa-launch'; launch.textContent='🧪 Auto Tester';
     const panel = document.createElement('div'); panel.id='noypi-qa-panel';
     document.documentElement.append(launch,panel);
-    launch.addEventListener('click',()=>{ panel.style.display='block'; render(); });
+    // Drag the floating QA pill without triggering its normal open action.
+    const posKey = 'noypi-qa-launch-position';
+    try {
+      const saved = JSON.parse(localStorage.getItem(posKey) || 'null');
+      if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
+        launch.style.left = Math.max(0, Math.min(innerWidth - launch.offsetWidth, saved.left)) + 'px';
+        launch.style.top = Math.max(0, Math.min(innerHeight - launch.offsetHeight, saved.top)) + 'px';
+        launch.style.right = 'auto'; launch.style.bottom = 'auto';
+      }
+    } catch (_) {}
+    let drag = null, suppressClick = false;
+    launch.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const r = launch.getBoundingClientRect();
+      drag = { id:e.pointerId, x:e.clientX, y:e.clientY, left:r.left, top:r.top, moved:false };
+      try { launch.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    launch.addEventListener('pointermove', e => {
+      if (!drag || drag.id !== e.pointerId) return;
+      const dx=e.clientX-drag.x, dy=e.clientY-drag.y;
+      if (!drag.moved && Math.hypot(dx,dy) < 6) return;
+      drag.moved=true; suppressClick=true;
+      const left=Math.max(0,Math.min(innerWidth-launch.offsetWidth,drag.left+dx));
+      const top=Math.max(0,Math.min(innerHeight-launch.offsetHeight,drag.top+dy));
+      launch.style.left=left+'px'; launch.style.top=top+'px';
+      launch.style.right='auto'; launch.style.bottom='auto';
+    });
+    const finishDrag = e => {
+      if (!drag || drag.id !== e.pointerId) return;
+      if (drag.moved) {
+        const r=launch.getBoundingClientRect();
+        try { localStorage.setItem(posKey,JSON.stringify({left:r.left,top:r.top})); } catch (_) {}
+        setTimeout(()=>{ suppressClick=false; },0);
+      }
+      drag=null;
+    };
+    launch.addEventListener('pointerup',finishDrag);
+    launch.addEventListener('pointercancel',finishDrag);
+    launch.addEventListener('click',e=>{
+      if (suppressClick) { e.preventDefault(); e.stopPropagation(); suppressClick=false; return; }
+      panel.style.display='block'; render();
+    });
     render();
   };
 
