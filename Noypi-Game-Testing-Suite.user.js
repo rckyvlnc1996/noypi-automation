@@ -428,7 +428,7 @@
 
   // Deep, read-only viewport scan. Detects real overflow regions, samples nested
   // and virtualized lists, then restores every original scroll position.
-  const scanCurrentPageDeep = async () => {
+  const scanCurrentPageDeep = async (sampleLimit = 120) => {
     const base = getPageData();
     const nodes = [document.scrollingElement,document.documentElement,document.body,
       ...[...document.querySelectorAll('body *')].slice(0,2600)];
@@ -455,7 +455,7 @@
       const seen=new Set((base[key]||[]).map(x=>JSON.stringify(x)));
       for(const item of value||[]){const k=JSON.stringify(item);if(!seen.has(k)){seen.add(k);base[key].push(item);}}
     };
-    let samples=0,moved=0; const maxSamples=120;
+    let samples=0,moved=0; const maxSamples=Math.max(1,Math.min(120,Number(sampleLimit)||120));
     try {
       for(const target of targets){
         const max=Math.max(0,target.scrollHeight-target.clientHeight);
@@ -750,8 +750,14 @@
             const after=pageFingerprint();
             const changed=JSON.stringify(before)!==JSON.stringify(after);
             if(changed) {
-              const data=getPageData(); state.pages[data.url+'#nav-'+encodeURIComponent(item.label)+'-'+inspected]=data; recordGameAudit(data.gameStateAudit);
-              state.counters.scans++; state.lastRun=now(); inspected++;
+              // Give every newly opened SPA view a small read-only deep scan.
+              // The first page gets the full budget; navigation views get a
+              // bounded supplement so lower lists are not missed without
+              // making exploration unreasonably slow.
+              const deepData=await scanCurrentPageDeep(6);
+              const data=deepData || getPageData();
+              state.pages[data.url+'#nav-'+encodeURIComponent(item.label)+'-'+inspected]=data;
+              inspected++;
             }
             prepend('exploreLog', {time:now(),label:item.label,tag:item.tag,href:item.href||'',changed,from:before.title,to:after.title,headings:after.headings.slice(0,20),evidence:extractEconomyCandidates(after.bodyText,after.url).slice(0,30),note:changed?'Navigation changed visible game content':'No visible content change detected'});
             if(state.exploreLog.length>500) state.exploreLog.length=500;
@@ -807,11 +813,18 @@
     const byLine = new Map();
     for (const x of deduped) { const k = x.page + '|' + x.line; if (!byLine.has(k)) byLine.set(k,x); }
     const ranked = [...byLine.values()].map(x => ({...x, decision: x.type === 'income' ? 'Potential earning source — verify repeatability and time/energy cost' : x.type === 'cost' ? 'Potential expense/investment — verify necessity and recurring costs' : 'Unclassified — needs manual review'}));
+    const sourceNames=(state.sourceAudit?.modules||[]).flatMap(m=>[
+      ...(m.stateProperties||[]).map(name=>({module:m.id,kind:'state',name})),
+      ...(m.functionNames||[]).map(name=>({module:m.id,kind:'function',name}))
+    ]);
+    const economySymbols=sourceNames.filter(x=>/money|cash|wallet|bank|salary|wage|pay|income|revenue|profit|expense|cost|price|business|market|rent|tax|interest|capital|transaction|ledger/i.test(x.name));
     const report = {
       scannedPages: pages.length, amountMentions: deduped.length,
       incomeMentions: income.length, costMentions: costs.length, balanceOrOtherMentions: balances.length,
       incomeAmounts: income.map(x=>x.amount), costAmounts: costs.map(x=>x.amount),
       comparisonStatus: income.length && costs.length ? 'Income and cost evidence both found; pairings/periods are not yet known.' : 'Insufficient matched income-and-cost evidence for ROI or profit calculations.',
+      sourceEvidence:{economySymbolCount:economySymbols.length,symbols:economySymbols.slice(0,120),
+        note:'Source symbol names are discovery clues only; no profit, payout, or ROI is inferred from names.'},
       candidates: ranked.slice(0,250)
     };
     const summary = `Economy audit: ${pages.length} scanned page(s), ${income.length} possible income mention(s), ${costs.length} possible cost mention(s), ${balances.length} other/balance mention(s). No ROI is calculated unless matching amounts, time periods, and action costs are verified.`;
