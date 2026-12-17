@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.5.3
+// @version      1.5.4
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.5.3';
+  const VERSION = '1.5.4';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -421,6 +421,51 @@
       gameStateAudit: readGameStateAudit(),
       appMeta: { description: document.querySelector('meta[name="description"]')?.content || '', lang: document.documentElement.lang || '' }
     };
+  };
+
+
+  // Deep, read-only viewport scan. Scrolls game-owned containers, samples each
+  // viewport, merges unique controls/content, then restores original positions.
+  // It never clicks buttons or triggers game actions.
+  const scanCurrentPageDeep = async () => {
+    const base = getPageData();
+    const all = [document.scrollingElement, ...[...document.querySelectorAll('body *')].slice(0,1800)];
+    const targets = all.filter((el,i,a) => el && a.indexOf(el)===i &&
+      !el.closest('#noypi-qa-panel,#noypi-qa-launch') &&
+      el.scrollHeight-el.clientHeight>80 && el.clientHeight>80 && el.clientWidth>80).slice(0,12);
+    const saved = targets.map(el=>({el,top:el.scrollTop,left:el.scrollLeft}));
+    const merge = (key,value) => {
+      const seen = new Set((base[key]||[]).map(x=>JSON.stringify(x)));
+      for (const item of value||[]) { const k=JSON.stringify(item); if(!seen.has(k)){seen.add(k);base[key].push(item);} }
+    };
+    let samples=0;
+    try {
+      for (const target of targets) {
+        const max=Math.max(0,target.scrollHeight-target.clientHeight);
+        const step=Math.max(100,Math.floor(target.clientHeight*.75));
+        for(let pos=0;pos<=max+2 && samples<80;pos+=step) {
+          target.scrollTop=Math.min(pos,max);
+          await sleep(90);
+          const part=getPageData(); samples++;
+          for(const key of ['headings','buttons','links','inputs','brokenImages','emptyButtons']) merge(key,part[key]);
+          if(part.bodyText && !base.bodyText.includes(part.bodyText)) base.bodyText=(base.bodyText+'\n'+part.bodyText).slice(0,60000);
+          if(pos>=max) break;
+        }
+      }
+    } finally {
+      for(const p of saved) { try { p.el.scrollTop=p.top; p.el.scrollLeft=p.left; } catch(_){} }
+    }
+    base.headings=unique(base.headings);
+    base.links=unique(base.links.map(x=>JSON.stringify(x))).map(x=>JSON.parse(x));
+    base.deepScan={enabled:true,scrollContainers:targets.length,viewportSamples:samples,restoredScrollPositions:true};
+    state.pages[base.url]=base;
+    recordGameAudit(base.gameStateAudit);
+    state.counters.scans++;
+    state.lastRun=now();
+    addFinding('pass','Deep page scan','Scanned '+samples+' viewport positions across '+targets.length+' scrollable area(s).',base.url,
+      base.headings.length+' headings, '+base.links.length+' links, '+base.buttons.length+' buttons, '+base.inputs.length+' inputs. Scroll positions restored; no game actions clicked.');
+    saveStore(); render();
+    return base;
   };
 
   const scanCurrentPage = () => {
@@ -956,8 +1001,8 @@
     state.fullAutoProgress = 'Starting safe audit…';
     saveStore(); render();
     try {
-      state.fullAutoProgress = 'Scanning current screen'; saveStore(); render();
-      scanCurrentPage();
+      state.fullAutoProgress = 'Deep-scanning visible and scrollable game lists'; saveStore(); render();
+      await scanCurrentPageDeep();
       state.fullAutoProgress = 'Automatically opening discovered safe pages'; saveStore(); render();
       await autoOpenDiscoveredPages();
       state.fullAutoProgress = 'Auditing loaded game source modules (read-only)'; saveStore(); render();
