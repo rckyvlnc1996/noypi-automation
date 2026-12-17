@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.5.5
+// @version      1.5.6
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.5.5';
+  const VERSION = '1.5.6';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -428,10 +428,12 @@
 
   // Deep, read-only viewport scan. Detects real overflow regions, samples nested
   // and virtualized lists, then restores every original scroll position.
-  const scanCurrentPageDeep = async (sampleLimit = 120) => {
+  const scanCurrentPageDeep = async (sampleLimit = 240) => {
     const base = getPageData();
+    // Inspect a wider DOM slice and prioritize nested, visible scroll regions.
+    // Re-discover candidates after sampling because games often lazy-render lists.
     const nodes = [document.scrollingElement,document.documentElement,document.body,
-      ...[...document.querySelectorAll('body *')].slice(0,2600)];
+      ...[...document.querySelectorAll('body *')].slice(0,4200)];
     const seenNodes = new Set(), candidates = [];
     for (const el of nodes) {
       if (!el || seenNodes.has(el) || !el.isConnected) continue;
@@ -445,52 +447,65 @@
       if (!docScroller && !/(auto|scroll|overlay)/i.test(overflow)) continue;
       const rect=el.getBoundingClientRect();
       if (!docScroller && (rect.width<80||rect.height<80||style.display==='none'||style.visibility==='hidden')) continue;
-      let depth=0,p=el; while(p&&depth<30){depth++;p=p.parentElement;}
-      candidates.push({el,max,depth,area:Math.max(1,rect.width*rect.height)});
+      let depth=0,p=el; while(p&&depth<40){depth++;p=p.parentElement;}
+      candidates.push({el,max,depth,area:Math.max(1,rect.width*rect.height),docScroller});
     }
-    candidates.sort((a,b)=>b.depth-a.depth||b.max-a.max||b.area-a.area);
-    const targets=candidates.slice(0,16).map(x=>x.el);
+    candidates.sort((a,b)=>Number(a.docScroller)-Number(b.docScroller)||b.depth-a.depth||b.max-a.max||b.area-a.area);
+    const targets=candidates.slice(0,32).map(x=>x.el);
     const saved=targets.map(el=>({el,top:el.scrollTop,left:el.scrollLeft}));
     const merge=(key,value)=>{
       const seen=new Set((base[key]||[]).map(x=>JSON.stringify(x)));
       for(const item of value||[]){const k=JSON.stringify(item);if(!seen.has(k)){seen.add(k);base[key].push(item);}}
     };
-    let samples=0,moved=0; const maxSamples=Math.max(1,Math.min(120,Number(sampleLimit)||120));
+    let samples=0,moved=0,expanded=0;
+    const maxSamples=Math.max(1,Math.min(240,Number(sampleLimit)||240));
+    const capture=()=>{
+      const part=getPageData(); samples++;
+      for(const key of ['headings','buttons','links','inputs','brokenImages','emptyButtons'])merge(key,part[key]);
+      if(part.bodyText && part.bodyText!==base.bodyText)base.bodyText=(base.bodyText+'\n'+part.bodyText).slice(0,160000);
+    };
     try {
-      for(const target of targets){
-        const max=Math.max(0,target.scrollHeight-target.clientHeight);
-        const step=Math.max(100,Math.floor(target.clientHeight*.70));
-        const positions=[0]; for(let pos=step;pos<max;pos+=step)positions.push(pos);
-        if(max>0)positions.push(max);
-        for(const pos of unique(positions)){
-          if(samples>=maxSamples)break;
-          const before=target.scrollTop;
-          try{target.scrollTop=Math.min(pos,max);}catch(_){}
-          await sleep(140);
-          if(Math.abs(target.scrollTop-before)>2)moved++;
-          const part=getPageData(); samples++;
-          for(const key of ['headings','buttons','links','inputs','brokenImages','emptyButtons'])merge(key,part[key]);
-          if(part.bodyText && part.bodyText!==base.bodyText)base.bodyText=(base.bodyText+'\n'+part.bodyText).slice(0,90000);
+      if(!targets.length) capture();
+      for(let index=0;index<targets.length && samples<maxSamples;index++){
+        const target=targets[index];
+        if(!target.isConnected)continue;
+        const remainingTargets=Math.max(1,targets.length-index);
+        const targetBudget=Math.max(1,Math.floor((maxSamples-samples)/remainingTargets));
+        let localSamples=0, lastTop=-1, stagnant=0;
+        // Begin at the saved position, then traverse the complete scroll range.
+        try{target.scrollTop=0;}catch(_){}
+        await sleep(160); capture(); localSamples++;
+        while(samples<maxSamples && localSamples<targetBudget){
+          const max=Math.max(0,target.scrollHeight-target.clientHeight);
+          const step=Math.max(90,Math.floor(target.clientHeight*.58));
+          const next=Math.min(max,Math.max(0,target.scrollTop)+step);
+          if(next<=target.scrollTop+2 || next===lastTop)break;
+          lastTop=target.scrollTop;
+          try{target.scrollTop=next;}catch(_){}
+          await sleep(190);
+          if(Math.abs(target.scrollTop-lastTop)>2)moved++;
+          else stagnant++;
+          const oldHeight=target.scrollHeight;
+          capture(); localSamples++;
+          if(target.scrollHeight>oldHeight+20)expanded++;
+          // Lazy/virtualized lists may extend as the bottom is approached.
+          if(stagnant>=2)break;
         }
-        if(samples>=maxSamples)break;
-      }
-      if(!targets.length){
-        const part=getPageData(); samples++;
-        for(const key of ['headings','buttons','links','inputs','brokenImages','emptyButtons'])merge(key,part[key]);
       }
     } finally {
-      for(const p of saved){try{p.el.scrollTop=p.top;p.el.scrollLeft=p.left;}catch(_){}}
+      for(const p of saved){try{if(p.el.isConnected){p.el.scrollTop=p.top;p.el.scrollLeft=p.left;}}catch(_){}}
     }
     base.headings=unique(base.headings);
     base.links=unique(base.links.map(x=>JSON.stringify(x))).map(x=>JSON.parse(x));
     base.deepScan={enabled:true,detectedScrollContainers:candidates.length,scrollContainers:targets.length,
-      viewportSamples:samples,successfulScrollMoves:moved,restoredScrollPositions:true,maxSamples,
-      coverage:targets.length?'scrollable regions sampled':'no qualifying scrollable overflow regions found'};
+      viewportSamples:samples,successfulScrollMoves:moved,lazyLoadExpansions:expanded,
+      inspectedDomNodes:nodes.length,restoredScrollPositions:true,maxSamples,
+      coverage:targets.length?'nested scrollable regions sampled':'no qualifying scrollable overflow regions found'};
     state.pages[base.url]=base; recordGameAudit(base.gameStateAudit);
     state.counters.scans++; state.lastRun=now();
     addFinding(targets.length?'pass':'warning','Deep page scan',
-      'Scanned '+samples+' viewport position(s); detected '+candidates.length+' scrollable region(s), sampled '+targets.length+', moved '+moved+' time(s).',
-      base.url,base.deepScan.coverage+'. '+base.headings.length+' headings, '+base.links.length+' links, '+base.buttons.length+' buttons, '+base.inputs.length+' inputs. Positions restored; no game actions clicked.');
+      'Scanned '+samples+' viewport position(s); detected '+candidates.length+' scrollable region(s), sampled '+targets.length+', moved '+moved+' time(s), lazy expansions '+expanded+'.',
+      base.url,base.deepScan.coverage+'. '+base.headings.length+' headings, '+base.links.length+' links, '+base.buttons.length+' buttons, '+base.inputs.length+' inputs. Scroll positions restored; no game actions clicked.');
     saveStore(); render(); return base;
   };
 
