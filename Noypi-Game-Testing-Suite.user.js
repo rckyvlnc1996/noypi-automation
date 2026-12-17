@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.5.6
+// @version      1.5.7
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.5.6';
+  const VERSION = '1.5.7';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -953,12 +953,12 @@
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 3000);
   };
 
-  // Upload completed QA reports directly to this public GitHub repository.
-  // The fine-grained token is stored only in this userscript's private Tampermonkey storage.
+  // GitHub uploader shared by QA reports and the AutoPilot manual-send button.
+  // The fine-grained token remains private in this userscript's Tampermonkey storage.
   const GITHUB_TOKEN_KEY = 'noypi_qa_github_token';
   const GITHUB_REPO = 'rckyvlnc1996/noypi-automation';
 
-  const uploadReportToGitHub = async () => {
+  const putGitHubJson = async (payload, reportPath, commitMessage) => {
     if (typeof GM_xmlhttpRequest !== 'function') throw new Error('Tampermonkey request permission is unavailable.');
     let token = '';
     try { token = typeof GM_getValue === 'function' ? GM_getValue(GITHUB_TOKEN_KEY, '') : ''; } catch (_) {}
@@ -971,14 +971,10 @@
       else throw new Error('Private Tampermonkey storage is unavailable; token was not saved.');
     }
 
-    const payload = { app: APP, version: VERSION, exportedAt: now(), origin: ORIGIN, state };
     const content = JSON.stringify(payload, null, 2);
     const encoded = btoa(unescape(encodeURIComponent(content)));
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const reportPath = 'reports/' + stamp.slice(0, 10) + '/noypi-qa-report-' + stamp + '.json';
     const apiUrl = 'https://api.github.com/repos/' + GITHUB_REPO + '/contents/' + reportPath;
-
-    const result = await new Promise((resolve, reject) => {
+    await new Promise((resolve, reject) => {
       GM_xmlhttpRequest({
         method: 'PUT',
         url: apiUrl,
@@ -988,25 +984,56 @@
           'Content-Type': 'application/json',
           'X-GitHub-Api-Version': '2022-11-28'
         },
-        data: JSON.stringify({
-          message: 'Upload Noypi QA report ' + stamp,
-          content: encoded,
-          branch: 'main'
-        }),
+        data: JSON.stringify({ message: commitMessage, content: encoded, branch: 'main' }),
         timeout: 30000,
         onload: response => {
           if (response.status >= 200 && response.status < 300) resolve(response);
           else reject(new Error('GitHub upload failed (HTTP ' + response.status + '). Check token permissions and repository access.'));
         },
-        onerror: () => reject(new Error('Network error while uploading the QA report to GitHub.')),
+        onerror: () => reject(new Error('Network error while uploading the report to GitHub.')),
         ontimeout: () => reject(new Error('GitHub upload timed out.'))
       });
     });
+    return true;
+  };
 
+  const uploadReportToGitHub = async () => {
+    const payload = { app: APP, version: VERSION, exportedAt: now(), origin: ORIGIN, state };
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const reportPath = 'reports/' + stamp.slice(0, 10) + '/noypi-qa-report-' + stamp + '.json';
+    const uploaded = await putGitHubJson(payload, reportPath, 'Upload Noypi QA report ' + stamp);
+    if (!uploaded) return false;
     state.githubUpload = { status: 'uploaded', path: reportPath, uploadedAt: now() };
     saveStore();
     return true;
   };
+
+  // AutoPilot sends a JSON-string CustomEvent so the two userscript sandboxes
+  // can communicate without exposing the GitHub token to the game page.
+  window.addEventListener('noypi:autopilot-upload-request', async event => {
+    let request;
+    try { request = JSON.parse(String(event.detail || '{}')); } catch (_) { return; }
+    if (!request.requestId || !request.payload || request.payload.app !== 'Noypi AutoPilot') return;
+    const respond = result => window.dispatchEvent(new CustomEvent('noypi:autopilot-upload-result', {
+      detail: JSON.stringify({ requestId: request.requestId, ...result })
+    }));
+    try {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const reportPath = 'reports/autopilot/' + stamp.slice(0, 10) + '/noypi-autopilot-report-' + stamp + '.json';
+      const uploaded = await putGitHubJson(request.payload, reportPath, 'Upload Noypi AutoPilot report ' + stamp);
+      if (uploaded) {
+        state.autopilotUpload = { status: 'uploaded', path: reportPath, uploadedAt: now() };
+        saveStore();
+        respond({ status: 'uploaded', path: reportPath });
+      } else {
+        respond({ status: 'cancelled', error: 'Upload cancelled; the local report is unchanged.' });
+      }
+    } catch (error) {
+      state.autopilotUpload = { status: 'failed', error: clean(error.message), attemptedAt: now() };
+      saveStore();
+      respond({ status: 'failed', error: clean(error.message || error) });
+    }
+  });
 
   const reset = () => {
     if (state.fullAutoRunning || state.autoExploring) {
