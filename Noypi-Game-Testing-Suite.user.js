@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.7.3';
+  const VERSION = '1.8.0';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -761,61 +761,101 @@
     return state.sourceAudit;
   };
 
-  // Systematic, conservative SPA navigation explorer. Only clicks navigation-like
-  // controls; anything that could spend, transfer, apply, purchase, or alter inventory is excluded.
-  const NAV_ALLOW = /^(home|map|people|mine|chat|me|profile|explore|menu|dashboard|jobs?|work|career|business|market|property|properties|bank|banking|activities|activity|education|school|training|politics|government|community|inventory|assets|finance|wallet|hospital|health|police|military|fire|settings)$/i;
-  const NAV_HINT = /(home|map|people|mine|chat|profile|explore|dashboard|career|job|work|business|market|property|bank|activit|education|school|training|politic|government|community|inventory|asset|finance|wallet|hospital|police|military|fire)/i;
-  const DANGEROUS = /(buy|purchase|sell|apply|submit|confirm|transfer|withdraw|deposit|pay|upgrade|repair|claim|collect|start|hire|invest|donate|delete|remove|send|build|craft|consume|use item|travel|attack|fight|work now|clock in|clock out)/i;
-  const controlLabel = el => clean(textOf(el) || el.getAttribute('aria-label') || el.getAttribute('title') || el.value || '');
-  const getNavControls = () => [...document.querySelectorAll('button,[role="button"],a,[role="tab"]')]
-    .filter(el => visible(el) && !el.disabled && !el.closest('#noypi-qa-panel') && !el.closest('#noypi-qa-launch'))
-    .map(el => ({el,label:controlLabel(el),tag:el.tagName.toLowerCase(),href:el.tagName==='A'?safeUrl(el.href):null}))
-    .filter(x => x.label && !DANGEROUS.test(x.label) && (NAV_ALLOW.test(x.label) || NAV_HINT.test(x.label)))
-    .filter(x => !x.href || x.href === location.href || new URL(x.href).origin === ORIGIN);
+  // Systematic, conservative SPA navigation explorer.
+  // Re-discovers controls after EVERY interaction so dynamically rendered menus,
+  // nested tabs, and custom clickable elements can be found without stale nodes.
+  const NAV_ALLOW = /^(home|map|people|mine|chat|me|profile|explore|menu|dashboard|jobs?|work|career|careers|business|market|property|properties|bank|banking|activities|activity|education|school|training|politics|government|community|inventory|assets|finance|wallet|hospital|health|police|military|marine|fire|settings|farm|farms|farming|livestock|vehicles?|services?|seminars?|sessions?|courses?|skills?)$/i;
+  const NAV_HINT = /(home|map|people|mine|chat|profile|explore|dashboard|career|job|work|business|market|property|bank|activit|education|school|training|politic|government|community|inventory|asset|finance|wallet|hospital|police|military|marine|fire|farm|livestock|vehicle|service|seminar|session|course|skill|menu|tab|nav)/i;
+  const DANGEROUS = /(buy|purchase|sell|apply|submit|confirm|transfer|withdraw|deposit|pay|upgrade|repair|claim|collect|start|hire|invest|donate|delete|remove|send|build|craft|consume|use item|travel|attack|fight|work now|clock in|clock out|register|enroll|attend|vote|elect|harvest|plant|feed|breed|assign|move plot|manage plot)/i;
+  const controlLabel = el => clean(
+    textOf(el) || el.getAttribute('aria-label') || el.getAttribute('title') ||
+    el.getAttribute('data-action') || el.getAttribute('data-tab') ||
+    el.getAttribute('data-page') || el.getAttribute('name') || el.id || ''
+  );
+  const controlMeta = el => [
+    el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('data-action'),
+    el.getAttribute('data-tab'),el.getAttribute('data-page'),el.id,
+    typeof el.className==='string'?el.className:''
+  ].filter(Boolean).join(' ');
+  const getNavControls = () => {
+    const selector = 'button,a,[role="button"],[role="tab"],[role="menuitem"],[role="navigation"] a,[onclick],[tabindex]:not([tabindex="-1"]),[data-action],[data-tab],[data-page]';
+    return [...document.querySelectorAll(selector)]
+      .filter(el => visible(el) && !el.disabled && el.getAttribute('aria-disabled')!=='true')
+      .filter(el => !el.closest('#noypi-qa-panel') && !el.closest('#noypi-qa-launch') && !el.closest('#noypi-bot'))
+      .map(el => {
+        const label=controlLabel(el), meta=controlMeta(el), combined=(label+' '+meta).trim();
+        const role=el.getAttribute('role')||'', tag=el.tagName.toLowerCase();
+        const href=tag==='a'?safeUrl(el.href):null;
+        const navSemantic=!!(el.closest('nav,[role="navigation"]') || /^(tab|menuitem)$/.test(role) ||
+          el.hasAttribute('data-tab') || el.hasAttribute('data-page'));
+        return {el,label:label||'[icon/unnamed navigation control]',meta,tag,href,navSemantic,
+          safe:!DANGEROUS.test(combined) && (NAV_ALLOW.test(label) || NAV_HINT.test(combined) || navSemantic)};
+      })
+      .filter(x=>x.safe)
+      .filter(x=>!x.href || x.href===location.href || new URL(x.href).origin===ORIGIN);
+  };
   const pageFingerprint = () => {
     const d=getPageData();
-    return {url:d.url,title:d.title,headings:d.headings,bodyText:d.bodyText.slice(0,12000),buttons:d.buttons.map(b=>b.text).filter(Boolean),links:d.links.map(l=>l.href)};
+    return {url:d.url,title:d.title,headings:d.headings,bodyText:d.bodyText.slice(0,12000),
+      buttons:d.buttons.map(b=>b.text+'|'+b.tag+'|'+b.className).filter(Boolean),links:d.links.map(l=>l.href)};
   };
+  const fingerprintKey = p => [p.url,p.title,(p.headings||[]).join('|'),(p.bodyText||'').slice(0,1200)].join('::');
   const sleep = ms => new Promise(r=>setTimeout(r,ms));
   const autoExploreNavigation = async (askConfirmation = true) => {
     if(state.autoExploring) return;
-    if(askConfirmation && !confirm('Start safe navigation exploration? It will click only navigation-like tabs/sections. It will NOT buy, sell, apply, submit, transfer, upgrade, claim, or spend. Keep this tab open.')) return;
+    if(askConfirmation && !confirm('Start safe navigation exploration? It will click only navigation-like controls and re-discover them after every view change. It will NOT perform transactions or game actions. Keep this tab open.')) return;
     state.autoExploring=true; saveStore(); render();
-    const seen=new Set(); let inspected=0;
+    const attempted=new Set(); let inspected=0, actions=0, unchanged=0, capped=false;
+    const MAX_NAV_ACTIONS=160, MAX_NAV_VIEWS=100;
     try {
-      // Re-discover controls after each click because many games use single-page navigation.
-      for(let pass=0;pass<3 && state.autoExploring;pass++) {
+      // Continue until no new safe control is found or a firm safety/time cap is reached.
+      while(state.autoExploring && actions<MAX_NAV_ACTIONS && inspected<MAX_NAV_VIEWS) {
+        const before=pageFingerprint(), viewKey=fingerprintKey(before);
         const controls=getNavControls();
+        let next=null, nextKey='';
         for(const item of controls) {
-          if(!state.autoExploring) break;
-          const key=(item.label.toLowerCase()+'|'+(item.href||'')+'|'+pass);
-          if(seen.has(key)) continue; seen.add(key);
-          const before=pageFingerprint();
-          try {
-            item.el.click(); await sleep(1100);
-            const after=pageFingerprint();
-            const changed=JSON.stringify(before)!==JSON.stringify(after);
-            if(changed) {
-              // Give every newly opened SPA view a small read-only deep scan.
-              // The first page gets the full budget; navigation views get a
-              // bounded supplement so lower lists are not missed without
-              // making exploration unreasonably slow.
-              const deepData=await scanCurrentPageDeep(120);
-              const data=deepData || getPageData();
-              state.pages[data.url+'#nav-'+encodeURIComponent(item.label)+'-'+inspected]=data;
-              inspected++;
-            }
-            prepend('exploreLog', {time:now(),label:item.label,tag:item.tag,href:item.href||'',changed,from:before.title,to:after.title,headings:after.headings.slice(0,20),evidence:extractEconomyCandidates(after.bodyText,after.url).slice(0,30),note:changed?'Navigation changed visible game content':'No visible content change detected'});
-            if(state.exploreLog.length>500) state.exploreLog.length=500;
-            saveStore(); render();
-            await sleep(250);
-          } catch(err) { prepend('exploreLog', {time:now(),label:item.label,changed:false,error:clean(err.message)}, 500); }
+          const signature=[item.tag,item.label,item.meta,item.href||''].join('|').toLowerCase();
+          const key=viewKey+'##'+signature;
+          if(!attempted.has(key)) { next=item; nextKey=key; break; }
         }
+        if(!next) break;
+        attempted.add(nextKey); actions++;
+        const beforeUrl=location.href;
+        try {
+          // Native click is limited to visible, semantically navigation-like controls.
+          next.el.click();
+          await sleep(850);
+          const after=pageFingerprint();
+          const changed=fingerprintKey(before)!==fingerprintKey(after);
+          if(changed) {
+            await sleep(250);
+            const deepData=await scanCurrentPageDeep(220);
+            const data=deepData||getPageData();
+            const viewId='nav-'+actions+'-'+encodeURIComponent(next.label).slice(0,70);
+            state.pages[data.url+'#'+viewId]=data;
+            inspected++; unchanged=0;
+          } else unchanged++;
+          prepend('exploreLog',{time:now(),label:next.label,tag:next.tag,href:next.href||'',
+            changed,from:before.title,to:after.title,fromUrl:beforeUrl,toUrl:location.href,
+            headings:after.headings.slice(0,20),
+            evidence:extractEconomyCandidates(after.bodyText,after.url).slice(0,30),
+            note:changed?'Navigation changed visible game content; newly rendered controls will be rediscovered.'
+              :'No visible view change detected; control recorded and not repeatedly clicked.'},500);
+          saveStore(); render();
+        } catch(err) {
+          prepend('exploreLog',{time:now(),label:next.label,changed:false,error:clean(err.message)},500);
+          saveStore();
+        }
+        await sleep(180);
       }
-      addFinding('pass','Systematic exploration',`Safe navigation exploration finished: ${inspected} changed view(s) captured.`,location.href,'This is limited to visible navigation-like controls; it does not prove every hidden/locked game feature was found.');
+      capped=actions>=MAX_NAV_ACTIONS || inspected>=MAX_NAV_VIEWS;
+      addFinding(capped?'warning':'pass','Systematic exploration',
+        `Navigation exploration ended: ${inspected} changed view(s), ${actions} safe control attempt(s), ${unchanged} unchanged attempt(s).`,
+        location.href,
+        capped?'Safety cap reached; additional navigation may remain undiscovered.':'Controls were re-discovered after each interaction. This still cannot prove hidden, locked, or transaction-gated screens were found.');
     } finally { state.autoExploring=false; saveStore(); render(); }
   };
-  const stopAutoExplore = () => { state.autoExploring=false; addFinding('warning','Systematic exploration','Stop requested. Current navigation check will finish before stopping.'); saveStore(); render(); };
+  const stopAutoExplore = () => { state.autoExploring=false; addFinding('warning','Systematic exploration','Stop requested. The current safe navigation check will finish before stopping.'); saveStore(); render(); };
 
   // Career audit: classify captured UI and source evidence by lifecycle stage.
   // This remains read-only; button labels are recorded as evidence, never clicked.
