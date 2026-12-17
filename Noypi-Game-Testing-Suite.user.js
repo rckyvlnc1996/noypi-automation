@@ -405,14 +405,14 @@
   // The user starts and finishes the measurement manually; the tester never performs transactions.
   const readGameMetrics = () => {
     const body = String(document.body?.innerText || '');
-    const moneyMatches = [...body.matchAll(/(?:₱|PHP\\s*)([\\d,]+(?:\\.\\d{1,2})?)\\s*([KMB])?/gi)];
+    const moneyMatches = [...body.matchAll(/(?:₱|PHP\s*)([\d,]+(?:\.\d{1,2})?)\s*([KMB])?/gi)];
     const money = moneyMatches.length ? (() => {
       const m = moneyMatches[0];
       const n = Number(String(m[1]).replace(/,/g,''));
       const scale = ({K:1e3,M:1e6,B:1e9})[(m[2]||'').toUpperCase()] || 1;
       return Number.isFinite(n) ? n*scale : null;
     })() : null;
-    const energyMatch = body.match(/(?:⚡|energy)\\s*[:：]?\\s*([\\d,]+)/i);
+    const energyMatch = body.match(/(?:⚡|energy)\s*[:：]?\s*([\d,]+)/i);
     const energy = energyMatch ? Number(energyMatch[1].replace(/,/g,'')) : null;
     return { money, energy, capturedAt: now(), url: location.href };
   };
