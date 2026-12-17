@@ -213,7 +213,7 @@
         jobsCount:auditCount(S.jobs),educationCount:auditCount(S.degrees)},
       autopilot,
       uiSignals:{activitySummary:activityEl?clean(activityEl.textContent).slice(0,160):'',
-        openDialogs:dialogs,saveSyncPaused:/save\\s*sync\\s*paused/i.test(body)}
+        openDialogs:dialogs,saveSyncPaused:/save\s*sync\s*paused/i.test(body)}
     };
   };
   const recordGameAudit = audit => {
