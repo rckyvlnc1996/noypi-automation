@@ -431,10 +431,25 @@
   };
 
   const reset = () => {
-    if (!confirm('Clear all Noypi QA history on this browser? This does not change your game account.')) return;
+    if (state.fullAutoRunning || state.autoExploring) {
+      addFinding('warning', 'Full reset', 'Wait for the current automatic test to finish before resetting.');
+      return;
+    }
+    if (!confirm('FULL RESET: Permanently clear all Auto Tester settings, scans, findings, errors, economic records, navigation history, and snapshots stored by this script in this browser? This does not change your game account or GitHub files.')) return;
+    const fresh = {
+      startedAt: now(), pages: {}, links: [], findings: [], errors: [], snapshots: [],
+      running: false, autoExploring: false, exploreLog: [], visited: [], queue: [],
+      lastRun: null, economics: [], economicTests: [],
+      counters: { scans: 0, passed: 0, warnings: 0, failed: 0 },
+      fullAutoRunning: false, fullAutoProgress: ''
+    };
     for (const k of Object.keys(state)) delete state[k];
-    Object.assign(state, { startedAt:now(), pages:{}, links:[], findings:[], errors:[], snapshots:[], exploreLog:[], economics:[], economicTests:[], running:false, autoExploring:false, visited:[], queue:[], lastRun:null, counters:{scans:0,passed:0,warnings:0,failed:0} });
-    saveStore(); render();
+    Object.assign(state, fresh);
+    try {
+      if (typeof GM_setValue === 'function') GM_setValue(STORE, JSON.stringify(state));
+      else localStorage.setItem(STORE, JSON.stringify(state));
+    } catch (e) { console.warn('[Noypi QA] Full reset save failed', e); }
+    render();
   };
 
   const style = document.createElement('style');
@@ -504,8 +519,12 @@
     const status=el('div','card');
     status.append(el('b','',running?'AUTOMATIC TEST RUNNING':(state.lastRun?'LATEST RESULTS':'READY')));
     status.append(el('p','muted',state.fullAutoProgress || (state.lastRun?'Last run: '+state.lastRun:'Run one complete safe exploration and audit.')));
-    if (!running) status.append(action(state.lastRun?'Run full test again':'Start automatic test',runAllInOne,'primary'));
-    else status.append(el('p','warning','Keep this browser tab open. Navigation checks are in progress.'));
+    if (!running) {
+      const controls = el('div','actions');
+      controls.append(action(state.lastRun?'Run full test again':'Start automatic test',runAllInOne,'primary'));
+      controls.append(action('Full reset',reset,'danger'));
+      status.append(controls);
+    } else status.append(el('p','warning','Keep this browser tab open. Navigation checks are in progress.'));
     panel.append(status);
 
     const stats=el('div','grid');
