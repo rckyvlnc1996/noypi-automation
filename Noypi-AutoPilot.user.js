@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi AutoPilot
 // @namespace    noypi-bot
-// @version      9.9.1
+// @version      9.9.2
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @description  Plays Noypi: Buhay at Bayan on its own. Smart, safety-first automation with independent module toggles and presets. Role-model character: no crime, no gambling, no bothering other players - ever.
@@ -11,6 +11,7 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_xmlhttpRequest
+// @grant        unsafeWindow
 // @connect      api.github.com
 // ==/UserScript==
 
@@ -106,8 +107,10 @@
 
 (function () {
   'use strict';
-  if (window.NOYPI_BOT) return; // don't double-install
+  if (window.NOYPI_BOT || (typeof unsafeWindow !== 'undefined' && unsafeWindow.NOYPI_BOT)) return; // don't double-install
 
+  // Tampermonkey isolates granted userscripts. Bridge to the game's page context.
+  const PAGE = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
   const CFG = {
     tickMs: 3000,          // how often the bot thinks (ms)
@@ -250,7 +253,7 @@
     { name: 'evening',       from: 17, to: 20, boost: /odd jobs|go fishing|tricycle for fares|drive (your|a rented) tricycle|drive for|sell |collect rent|eat|meal/i, spots: ['river', 'terminal', 'market'] },
     { name: 'night',         from: 20, to: 29, boost: /night watch|night shift|overtime|time (in|out)|shift|sleep|rest/i, spots: ['police', 'terminal'] },
   ];
-  const gameHour = () => { try { return window.CLOCK && CLOCK.hour ? ((CLOCK.hour() % 24) + 24) % 24 : new Date().getHours(); } catch (e) { return 12; } };
+  const gameHour = () => { try { return PAGE.CLOCK && PAGE.CLOCK.hour ? ((PAGE.CLOCK.hour() % 24) + 24) % 24 : new Date().getHours(); } catch (e) { return 12; } };
   function block() { const h = gameHour(), hh = h < 5 ? h + 24 : h; return SCHEDULE.find((b) => hh >= b.from && hh < b.to) || SCHEDULE[1]; }
 
 
@@ -362,7 +365,7 @@
     if (!R) loadReport();
     if (!force && Date.now() < nextHealth) return R.alerts;
     nextHealth = Date.now() + 10 * 60000;
-    const A = [], now = Date.now(), runMin = (now - R.since) / 60000, S = window.GAME && window.GAME.S;
+    const A = [], now = Date.now(), runMin = (now - R.since) / 60000, S = PAGE.GAME && PAGE.GAME.S;
     const recent = (arr, min) => arr.filter((x) => now - x < min * 60000).length;
     // 1) modules switched on that are not happening
     for (const [k, lim] of Object.entries(EXPECT)) {
@@ -551,7 +554,7 @@
     if (e.target && e.target.closest && e.target.closest('#noypi-bot-panel,#noypi-bot-dev,#noypi-bot-report')) return;
     if (CFG.userPauseSec > 0) userUntil = Date.now() + CFG.userPauseSec * 1000;
   }, true);
-  const energyNow = () => { const e = window.GAME && window.GAME.S && window.GAME.S.energy; return typeof e === 'number' ? e : 100; };
+  const energyNow = () => { const e = PAGE.GAME && PAGE.GAME.S && PAGE.GAME.S.energy; return typeof e === 'number' ? e : 100; };
   const lowEnergy = () => energyNow() < 25;
   const foodRx = /eat|meal|food|lugaw|silog|ulam|merienda|snack|sleep|rest\b|nap/i;
   const nameOf = (b) => norm(((b.querySelector('.tx') || b).childNodes[0] || {}).textContent || b.textContent).slice(0, 40);
@@ -598,14 +601,14 @@
   // ---- anti-stuck: clicks that change nothing in the game ----
   let clicksSinceChange = 0, lastFinger = '';
   const worth = () => {
-    const S = window.GAME && window.GAME.S;
+    const S = PAGE.GAME && PAGE.GAME.S;
     if (!S) return 0;
     try { if (window.MONEY && MONEY.sum) return MONEY.sum(S); } catch (e) {}
     return (S.cash || 0) + ((S.bank || {}).bal || 0);
   };
-  const fieldsNow = () => ((window.GAME && window.GAME.S && window.GAME.S.fields) || []).length;
+  const fieldsNow = () => ((PAGE.GAME && PAGE.GAME.S && PAGE.GAME.S.fields) || []).length;
   function fingerprint() {
-    const S = window.GAME && window.GAME.S;
+    const S = PAGE.GAME && PAGE.GAME.S;
     if (!S) return '';
     // Include career, work, bills and ownership changes so non-cash progress
     // does not trigger a false anti-stuck recovery. Game clock is excluded.
@@ -643,7 +646,7 @@
   const essentialRx = /meal|food|eat|snack|medicine|treat|check-?up|hospital|botika|fare|ride|ticket|jeep|bus|tuition|school fee|bill|permit|rent\b|fine/i;
   const spendOk = /review center|tuition|enrol|seed|plant|stock|restock|meal|food|eat|snack|fare|ride|ticket|jeep|bus|fuel|rent\b|school fee|exam|class|training|medicine|treat|check-?up|hospital|botika|pay bill|bills|permit|payment|voter|registration|id\b|hire|worker|wage|feed|resume|clearance|license|savings account|candidacy|filing fee/i;
   // the exact bills the character owes right now (town bills are 'Pay <name>' buttons)
-  const billNames = () => (((window.GAME && window.GAME.S && window.GAME.S.bills) || []).map((b) => norm(b.name)).filter(Boolean));
+  const billNames = () => (((PAGE.GAME && PAGE.GAME.S && PAGE.GAME.S.bills) || []).map((b) => norm(b.name)).filter(Boolean));
   const isBillText = (txt) => { const s = norm(txt); return /house bills?|pay all ·/.test(s) || billNames().some((n) => s.includes('pay ' + n)); };
   // money you OWE (not purchases): always paid when you can afford it, spending cap ignored
   const oweRx = /\brent\b|lease|permit|\btax|taxes|\bfees?\b|installment|amortization|dues\b|\bfine\b|penalt|surcharge|\bbills?\b|tuition|utilit|house bills|overdue|late fee|pay (it|now|in full)/i;
@@ -654,7 +657,7 @@
   // gamble module: hard monthly budget, counted per game month
   let gambleSpent = { turn: -1, amt: 0 };
   function gambleLeft(cost) {
-    const S = window.GAME && window.GAME.S, turn = S ? S.turn : 0;
+    const S = PAGE.GAME && PAGE.GAME.S, turn = S ? S.turn : 0;
     if (gambleSpent.turn !== turn) gambleSpent = { turn, amt: 0 };
     if (gambleSpent.amt + cost > CFG.gambleBudget) return false;
     gambleSpent.amt += cost;
@@ -663,8 +666,8 @@
 
 
   // the account as it is today - fresh or established, same handling
-  const hasDegree = () => { const S = window.GAME && window.GAME.S; return !!S && ((S.degrees || []).length > 0 || S.lvl >= 17); };
-  const enrolled = () => { const S = window.GAME && window.GAME.S; return !!(S && S.in); };
+  const hasDegree = () => { const S = PAGE.GAME && PAGE.GAME.S; return !!S && ((S.degrees || []).length > 0 || S.lvl >= 17); };
+  const enrolled = () => { const S = PAGE.GAME && PAGE.GAME.S; return !!(S && S.in); };
 
 
   // ---- farm growth: +farmPerStep fields for every farmStep of worth ----
@@ -678,12 +681,12 @@
   let nextPlant = 0;
   function maybePlant() {
     if (!CFG.toggles.growFarm || !CFG.toggles.farming || Date.now() < nextPlant || fieldsNow() >= CFG.maxFields || energyNow() < 35) return false;
-    if (!window.GAME || !GAME.openField) return false;
+    if (!PAGE.GAME || !PAGE.GAME.openField) return false;
     const summary = norm($('activity-summary') ? $('activity-summary').textContent : '');
     if (summary && summary !== 'free to explore') return false;
     nextPlant = Date.now() + 4 * 60000;
     lastTask = 'plant rice';
-    try { GAME.openField(); note('farm growth: going to the nearest open paddy (' + fieldsNow() + '/' + CFG.maxFields + ' fields)', true); return true; } catch (e) { return false; }
+    try { PAGE.GAME.openField(); note('farm growth: going to the nearest open paddy (' + fieldsNow() + '/' + CFG.maxFields + ' fields)', true); return true; } catch (e) { return false; }
   }
   // ---- milestones ----
   let msName = '';
@@ -861,7 +864,7 @@
   let workerHirePending = null;
   const workerHireCooldowns = new Map();
   function unmannedSites() {
-    const S = window.GAME && window.GAME.S;
+    const S = PAGE.GAME && PAGE.GAME.S;
     if (!S) return 0;
     const worked = (k) => ((S.workers || {})[k] || []).length;
     let n = 0;
@@ -936,11 +939,11 @@
   // ---- house bills (utilities): turn on auto-pay once, else pay what is due ----
   let nextHouseCheck = 0, houseStep = '', lifeOpenSince = 0;
   function maybeHouseBills() {
-    if (!CFG.toggles.payEssentials || Date.now() < nextHouseCheck || !window.GAME || !window.GAME.lifePanel) return false;
+    if (!CFG.toggles.payEssentials || Date.now() < nextHouseCheck || !PAGE.GAME || !PAGE.GAME.lifePanel) return false;
     const summary = norm($('activity-summary') ? $('activity-summary').textContent : '');
     if (summary && summary !== 'free to explore') return false;
     nextHouseCheck = Date.now() + 20 * 60000;
-    try { window.GAME.lifePanel('Money'); houseStep = 'money'; note('checking house bills', true); return true; } catch (e) { return false; }
+    try { PAGE.GAME.lifePanel('Money'); houseStep = 'money'; note('checking house bills', true); return true; } catch (e) { return false; }
   }
   function handleHouseBills() {
     const d = $('life');
@@ -1100,7 +1103,7 @@
 
   // ---- grow businesses: build piggery / poultry on empty land you own (pay in full, no loans, no rentals) ----
   let nextEstate = 0, estStep = '', estSince = 0;
-  const bizCount = () => { const S = window.GAME && window.GAME.S; return S ? Object.keys(S.livestock || {}).length : 0; };
+  const bizCount = () => { const S = PAGE.GAME && PAGE.GAME.S; return S ? Object.keys(S.livestock || {}).length : 0; };
   function maybeEstate() {
     if (!CFG.toggles.growBiz || Date.now() < nextEstate || !window.EstateUI || !EstateUI.open) return false;
     const summary = norm($('activity-summary') ? $('activity-summary').textContent : '');
@@ -1119,7 +1122,7 @@
     for (const sel of d.querySelectorAll('select[aria-label="Build"]')) {
       const opts = [...sel.options].filter((o) => /piggery|poultry/i.test(o.value + o.textContent));
       if (!opts.length) continue;
-      const S = window.GAME.S, types = Object.values(S.livestock || {}).map((x) => x.type || '').join(' ');
+      const S = PAGE.GAME.S, types = Object.values(S.livestock || {}).map((x) => x.type || '').join(' ');
       const pick = opts.sort((a, b) => (types.split(a.value).length - types.split(b.value).length))[0];
       const cost = pesoIn(pick.textContent);
       if (cost > CFG.bizMax || worth() - cost < CFG.keepCash) continue;
@@ -1329,7 +1332,7 @@
   // ---- FISHING PINS: drive the game's own map and tap the water ----
   let MAP = null, markers = [], nextFish = 0, fishBusy = false;
   function hookMap() {
-    const ML = window.maplibregl;
+    const ML = PAGE.maplibregl;
     if (!ML || !ML.Map || ML.Map.prototype.__nbHooked) return;
     const orig = ML.Map.prototype.fire;
     // the map fires events many times a second: the first one hands us the game's map
@@ -1371,7 +1374,7 @@
     return 'Found and pinned the nearest water ✓';
   }
   function drawPins() {
-    if (!MAP || !window.maplibregl) return;
+    if (!MAP || !PAGE.maplibregl) return;
     markers.forEach((m) => m.remove()); markers = [];
     for (const sp of CFG.spots || []) {
       const el = document.createElement('div');
@@ -1398,7 +1401,7 @@
       const c = centerPx(), p = findWaterNear(c.x, c.y, 120);
       if (!p) { if (tries > 0) return setTimeout(() => tap(tries - 1), 800); fishBusy = false; note('fishing: no water drawn at ' + pin.name + ' (zoom in / re-pin)'); return; }
       const lngLat = MAP.unproject([p.x, p.y]);
-      const point = window.maplibregl && maplibregl.Point ? new maplibregl.Point(p.x, p.y) : p;
+      const point = PAGE.maplibregl && maplibregl.Point ? new maplibregl.Point(p.x, p.y) : p;
       try { MAP.fire('click', { type: 'click', target: MAP, point, lngLat, originalEvent: new MouseEvent('click') }); note('fishing: tapped the water at ' + pin.name, true); }
       catch (e) { note('fishing: tap failed (' + e.message + ')'); }
       fishBusy = false;
@@ -1424,7 +1427,7 @@
     try { MAP.jumpTo({ center: [spot.lon, spot.lat], zoom: Math.max(MAP.getZoom(), 16) }); } catch (e) { fishBusy = false; return false; }
     setTimeout(() => {
       try {
-        const p = MAP.project([spot.lon, spot.lat]), point = window.maplibregl && maplibregl.Point ? new maplibregl.Point(p.x, p.y) : p;
+        const p = MAP.project([spot.lon, spot.lat]), point = PAGE.maplibregl && maplibregl.Point ? new maplibregl.Point(p.x, p.y) : p;
         MAP.fire('click', { type: 'click', target: MAP, point, lngLat: MAP.unproject([p.x, p.y]), originalEvent: new MouseEvent('click') });
         note('spot trip: tapped ' + spot.name, true);
       } catch (e) { note('spot trip: tap failed (' + e.message + ')'); }
@@ -1440,7 +1443,7 @@
   }
   function fishTrip() {
     if (!CFG.toggles.fishing || !(CFG.fishPins || []).length || Date.now() < nextFish || !MAP) return false;
-    const S = window.GAME && window.GAME.S;
+    const S = PAGE.GAME && PAGE.GAME.S;
     if (!S || (S.energy || 0) < 30) return false;
     // nearest pin to where the map is looking now (the map follows you)
     let best = null, bd = Infinity;
@@ -1457,8 +1460,8 @@
   let nextGigTrip = 0;
   function gigTrip() {
     if (!CFG.toggles.sideWork || Date.now() < nextGigTrip) return false;
-    const S = window.GAME && window.GAME.S;
-    if (!S || (S.energy || 0) < 35 || !window.GAME.placesPanel) return false;
+    const S = PAGE.GAME && PAGE.GAME.S;
+    if (!S || (S.energy || 0) < 35 || !PAGE.GAME.placesPanel) return false;
     let spots = CFG.toggles.schedule ? block().spots.concat(GIG_SPOTS) : GIG_SPOTS;
     const spot = spots.find((s) => !isSnoozed('gigspot ' + s));
     if (!spot) return false;
@@ -1467,16 +1470,16 @@
     const pinned = spotFor(spot);
     if (pinned) { snooze('spot ' + pinned.name, 60); return goSpot(pinned); }
     gigSearchUntil = Date.now() + 20000;
-    try { window.GAME.placesPanel(null, undefined, false, spot); note('gig trip: looking for a ' + spot + ' (' + block().name + ')', true); return true; }
+    try { PAGE.GAME.placesPanel(null, undefined, false, spot); note('gig trip: looking for a ' + spot + ' (' + block().name + ')', true); return true; }
     catch (e) { return false; }
   }
 
 
   let nextFoodTrip = 0;
   function foodTrip() {
-    if (Date.now() < nextFoodTrip || !window.GAME || !window.GAME.placesPanel) return false;
+    if (Date.now() < nextFoodTrip || !PAGE.GAME || !PAGE.GAME.placesPanel) return false;
     nextFoodTrip = Date.now() + 90000;
-    try { window.GAME.placesPanel(null, undefined, false, 'food'); note('low energy: looking for food nearby', true); return true; } catch (e) { return false; }
+    try { PAGE.GAME.placesPanel(null, undefined, false, 'food'); note('low energy: looking for food nearby', true); return true; } catch (e) { return false; }
   }
   function handleTasks() {
     const summary = norm($('activity-summary') ? $('activity-summary').textContent : '');
@@ -1523,7 +1526,7 @@
   let profiled = false;
   function profile() {
     if (profiled) return;
-    const S = window.GAME && window.GAME.S;
+    const S = PAGE.GAME && PAGE.GAME.S;
     if (!S) return;
     profiled = true;
     try {
@@ -1589,10 +1592,10 @@
       // unsaved action. Detect it and wait for the player to refresh manually.
       const release = $('release-refresh');
       if (release && release.offsetParent) { idle('game update available - save/check progress, then refresh manually'); return; }
-      if (!window.GAME || !window.GAME.S) { idle('waiting for your character to load'); return; } // not in a life yet
+      if (!PAGE.GAME || !PAGE.GAME.S) { idle('waiting for your character to load'); return; } // not in a life yet
       if (++ticks % 1 === 0) {
         const stats = $('noypi-bot-stats');
-        const S0 = window.GAME.S;
+        const S0 = PAGE.GAME.S;
         if (stats && S0) stats.textContent = 'P' + worth().toLocaleString() + ' · ' + Math.round(S0.energy || 0) + ' energy · ' + CFG.goal + ' · ' + block().name;
       }
       if (R) {
@@ -1604,7 +1607,7 @@
         healthCheck();
       }
       idleWhy = '';
-      const S = window.GAME.S;
+      const S = PAGE.GAME.S;
       if (S && (S.jail || S.chase)) { lastProgress = Date.now(); idle('in jail / chase - you decide'); return; } // human decides
       profile();
       milestone();
@@ -1694,7 +1697,7 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const P$ = (n) => 'P' + Math.round(n || 0).toLocaleString();
   function stateHTML() {
-    const S = window.GAME && window.GAME.S;
+    const S = PAGE.GAME && PAGE.GAME.S;
     if (!S) return '<p>No character loaded yet.</p>';
     const row = (k, v) => '<tr><td style="color:#9fd6b8;padding-right:10px;vertical-align:top">' + esc(k) + '</td><td>' + v + '</td></tr>';
     const jobs = (() => { try { return (LIFE.jobs(S) || []).map((j) => esc(j.name)).join(', '); } catch (e) { return ''; } })();
@@ -1721,7 +1724,7 @@
     return h;
   }
   function rawState(q) {
-    const S = window.GAME && window.GAME.S;
+    const S = PAGE.GAME && PAGE.GAME.S;
     if (!S) return '';
     let s; try { s = JSON.stringify(S, null, 1); } catch (e) { return 'cannot read: ' + e.message; }
     if (!q) return s.slice(0, 60000);
@@ -1731,8 +1734,8 @@
     ['Run one step now', () => tick(true)],
     ['Do gigs now', () => { nextGigTrip = 0; gigTrip(); }],
     ['Fish at nearest pin', () => { nextFish = 0; if (!fishTrip()) note('dev: no fishing pin ready (add one in Options > Fishing)'); }],
-    ['Go fishing (river search)', () => { nextGigTrip = 0; snoozed.delete('gigspot river'); gigSearchUntil = Date.now() + 20000; window.GAME.placesPanel(null, undefined, false, 'river'); note('dev: fishing trip'); }],
-    ['Find payment desk', () => { window.GAME.placesPanel(null, undefined, false, 'hall'); note('dev: to the hall'); }],
+    ['Go fishing (river search)', () => { nextGigTrip = 0; snoozed.delete('gigspot river'); gigSearchUntil = Date.now() + 20000; PAGE.GAME.placesPanel(null, undefined, false, 'river'); note('dev: fishing trip'); }],
+    ['Find payment desk', () => { PAGE.GAME.placesPanel(null, undefined, false, 'hall'); note('dev: to the hall'); }],
     ['Check house bills', () => { nextHouseCheck = 0; maybeHouseBills(); }],
     ['Check businesses', () => { nextBizCheck = 0; maybeBusinesses(); }],
     ['School / board exam', () => { nextCareer = 0; maybeCareer(); }],
@@ -2002,7 +2005,7 @@
     body.querySelectorAll('[data-all]').forEach((b) => { b.onclick = () => { const v = b.dataset.all; if (!confirm('Turn ' + (v === 'off' ? 'OFF' : 'ON') + ' all ' + actShown.length + ' shown actions?')) return; for (const k of actShown) setSt(k, v); saveSeen(); note('dev: ' + actShown.length + ' actions ' + (v === 'off' ? 'off' : 'on')); redraw(); }; });
   }
   function checks() {
-    const S = (window.GAME && window.GAME.S) || {}, docs = S.docs || {};
+    const S = (PAGE.GAME && PAGE.GAME.S) || {}, docs = S.docs || {};
     const C = [
       ['Map connected', !!MAP, 'Drag the game map a little', null],
       ['At least 1 fishing pin', (CFG.fishPins || []).length > 0, 'Options > Fishing', () => devOpenTab('Fishing')],
@@ -2011,7 +2014,7 @@
       ['Resume printed (jobs need it)', !!docs.resume, 'Bot prints one if paperwork is ON', () => { api.set('paperwork', true); }],
       ['Valid ID', !!(docs.ids && Object.keys(docs.ids).length), 'Bot gets one if paperwork is ON', () => { api.set('paperwork', true); }],
       ['Driver\'s license (rides, tricycle gigs)', !!(S.lic && S.lic.drive), 'Bot takes the exam if paperwork is ON', () => { api.set('paperwork', true); }],
-      ['No late bills', !(S.bills || []).some((b) => b.late), 'Control > Find payment desk', () => { try { window.GAME.placesPanel(null, undefined, false, 'hall'); } catch (e) {} }],
+      ['No late bills', !(S.bills || []).some((b) => b.late), 'Control > Find payment desk', () => { try { PAGE.GAME.placesPanel(null, undefined, false, 'hall'); } catch (e) {} }],
       ['Energy above 30', (S.energy || 0) > 30, 'Bot eats first when it starts', null],
       ['Not sick', !S.sick, 'Health module handles it', () => { api.set('health', true); }],
       ['Cash above reserve (P' + CFG.keepCash.toLocaleString() + ')', worth() > CFG.keepCash, 'Lower the reserve in Rules', () => devOpenTab('Rules')],
@@ -2197,7 +2200,7 @@
 
   // Initialize the control panel as soon as the page body exists.
   // Do not wait for optional game selectors: these can be delayed or renamed by SPA updates.
-  // The tick loop independently waits for window.GAME and a loaded character before taking action.
+  // The tick loop independently waits for PAGE.GAME and a loaded character before taking action.
   let bootDone = false;
   const bootStartedAt = Date.now();
   const boot = setInterval(() => {
@@ -2221,7 +2224,7 @@
           const b = $('noypi-bot-toggle');
           if (b) b.textContent = 'Start';
         }
-        if (!window.GAME) note('panel ready; waiting for game state');
+        if (!PAGE.GAME) note('panel ready; waiting for game state');
       } catch (err) {
         console.error('[Noypi AutoPilot] startup failed:', err);
         try {
