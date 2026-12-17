@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.5.0
+// @version      1.5.1
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.5.0';
+  const VERSION = '1.5.1';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -222,6 +222,23 @@
     };
   };
 
+  const objectShape = (value, limit = 60) => {
+    if (!value || (typeof value !== 'object' && typeof value !== 'function')) return { type:value === null ? 'null' : typeof value, keys:[] };
+    let keys=[];
+    try { keys=Object.getOwnPropertyNames(value).slice(0,limit); } catch (_) {}
+    return { type:Array.isArray(value) ? 'array' : typeof value, keyCount:keys.length, keys };
+  };
+  const scalarPreview = (value, keys) => {
+    const out={};
+    if (!value || typeof value !== 'object') return out;
+    for (const k of keys) {
+      try {
+        const v=value[k];
+        if (['string','number','boolean'].includes(typeof v)) out[k]=typeof v==='string'?v.slice(0,100):v;
+      } catch (_) {}
+    }
+    return out;
+  };
   const readGameStateAudit = () => {
     const discovery = discoverPageRuntime();
     let G = null, S = null;
@@ -229,6 +246,13 @@
     if (!S || typeof S !== 'object') {
       const gameKeys = [];
       try { if (G && typeof G === 'object') gameKeys.push(...Object.getOwnPropertyNames(G).slice(0,80)); } catch (_) {}
+      state.runtimeDiagnostics = {
+        capturedAt:now(), accessContext:discovery.accessContext, discovery,
+        gameGlobalFound:!!G, gameKeys,
+        noypiBot:{found:!!PAGE.NOYPI_BOT, shape:objectShape(PAGE.NOYPI_BOT,30)},
+        buhayUI:{found:!!PAGE.BuhayUI, shape:objectShape(PAGE.BuhayUI,30)},
+        botPanelPresent:!!document.getElementById('noypi-bot')
+      };
       return {
         available:false, capturedAt:now(),
         reason:G ? 'Page GAME object exists but GAME.S is missing or not an object' : 'Page GAME global not found',
@@ -271,6 +295,19 @@
       bills:auditCount(S.bills), loans:auditCount(S.loans), vehicles:auditCount(S.veh),
       licenses:Object.keys(S.lic||{}).filter(k=>!!S.lic[k]).length,
       degrees:auditCount(S.degrees), documents:auditCount(S.docs)
+    };
+    // One compact structural snapshot for the report; do not duplicate it in every audit row.
+    state.runtimeDiagnostics = {
+      capturedAt:now(), accessContext:discovery.accessContext, discovery,
+      gameKeys:objectShape(G,100), stateKeys:objectShape(S,160),
+      keyGroups:Object.keys(S).filter(k=>/(job|career|school|educ|degree|licen|field|farm|worker|skill|profession|business|company|property|bank|veh|bill|loan|family|home)/i.test(k)).slice(0,100),
+      jobShape:objectShape(S.job,50), jobPreview:scalarPreview(S.job,['id','name','type','lv','pay','gov','days','at','place','town','region','sh','adv','chg']),
+      fieldSampleShapes:fields.slice(0,3).map(f=>objectShape(f,60)),
+      workerMapSample:Object.entries(workerMap).slice(0,8).map(([key,value])=>({site:String(key).slice(0,100),shape:objectShape(value,20),assignedCount:workerCountFor(value)})),
+      noypiBot:{found:!!PAGE.NOYPI_BOT, shape:objectShape(PAGE.NOYPI_BOT,30)},
+      buhayUI:{found:!!PAGE.BuhayUI, shape:objectShape(PAGE.BuhayUI,30)},
+      botPanelPresent:!!document.getElementById('noypi-bot'),
+      botRelatedDomIds:[...document.querySelectorAll('[id]')].map(el=>el.id).filter(id=>/^noypi-bot/i.test(id)).slice(0,30)
     };
     const activityEl=document.getElementById('activity-summary');
     const dialogs=[...document.querySelectorAll('dialog[open]')].filter(visible).map(d=>clean(d.innerText||d.textContent).slice(0,240)).filter(Boolean).slice(0,8);
@@ -879,6 +916,23 @@
       if(unstaffed.length) auditCard.append(el('p','warning','Unstaffed tracked sites: '+unstaffed.slice(0,30).join(', ')));
     }
     panel.append(auditCard);
+    if (state.runtimeDiagnostics) {
+      const rd=state.runtimeDiagnostics;
+      panel.append(el('h3','','Runtime Diagnostics'));
+      const diag=el('div','card');
+      diag.append(el('p','', 'Page context: '+(rd.accessContext||rd.discovery?.accessContext||'unknown')));
+      diag.append(el('p','', 'GAME global: '+(rd.gameGlobalFound===false?'not found':rd.gameKeys?'found':'unknown')+' · AutoPilot API: '+(rd.noypiBot?.found?'found':'not found')+' · AutoPilot panel: '+(rd.botPanelPresent?'found':'not found')));
+      if (rd.gameKeys?.keys?.length) diag.append(el('p','muted','GAME keys: '+rd.gameKeys.keys.join(', ').slice(0,1800)));
+      if (rd.stateKeys?.keys?.length) diag.append(el('p','muted','GAME.S keys: '+rd.stateKeys.keys.join(', ').slice(0,2400)));
+      if (rd.keyGroups?.length) diag.append(el('p','muted','Relevant state groups: '+rd.keyGroups.join(', ')));
+      if (rd.jobPreview && Object.keys(rd.jobPreview).length) diag.append(el('p','muted','Job fields: '+JSON.stringify(rd.jobPreview)));
+      if (rd.discovery?.scriptFiles?.length) diag.append(el('p','muted','Loaded JS files: '+rd.discovery.scriptFiles.join(' · ').slice(0,2600)));
+      if (rd.buhayUI?.keys?.length) diag.append(el('p','muted','BuhayUI keys: '+rd.buhayUI.keys.join(', ')));
+      if (rd.workerMapSample?.length) diag.append(el('p','muted','Worker map samples: '+rd.workerMapSample.map(x=>x.site+' ('+x.assignedCount+')').join(' · ').slice(0,1800)));
+      if (rd.discovery?.frameworkMarkers?.length) diag.append(el('p','muted','Framework markers: '+JSON.stringify(rd.discovery.frameworkMarkers).slice(0,900)));
+      if (rd.discovery?.storageKeyNames?.length) diag.append(el('p','muted','Matching storage key names only (values not read): '+rd.discovery.storageKeyNames.join(', ')));
+      panel.append(diag);
+    }
 
     panel.append(el('h3','','Measure real activity profitability'));
     const tracker=el('div','card');
