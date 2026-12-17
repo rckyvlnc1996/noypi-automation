@@ -13,6 +13,7 @@
 // @grant        GM_download
 // @grant        GM_xmlhttpRequest
 // @connect      noypi.pedronank.workers.dev
+// @connect      api.github.com
 // ==/UserScript==
 
 (() => {
@@ -430,6 +431,61 @@
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 3000);
   };
 
+  // Upload completed QA reports directly to this public GitHub repository.
+  // The fine-grained token is stored only in this userscript's private Tampermonkey storage.
+  const GITHUB_TOKEN_KEY = 'noypi_qa_github_token';
+  const GITHUB_REPO = 'rckyvlnc1996/noypi-automation';
+
+  const uploadReportToGitHub = async () => {
+    if (typeof GM_xmlhttpRequest !== 'function') throw new Error('Tampermonkey request permission is unavailable.');
+    let token = '';
+    try { token = typeof GM_getValue === 'function' ? GM_getValue(GITHUB_TOKEN_KEY, '') : ''; } catch (_) {}
+    if (!token) {
+      token = prompt('One-time setup: paste your GitHub fine-grained token. It will be saved privately in Tampermonkey on this device. Never share it in chat or in the repository.');
+      if (!token) return false;
+      token = String(token).trim();
+      if (!token) return false;
+      if (typeof GM_setValue === 'function') GM_setValue(GITHUB_TOKEN_KEY, token);
+      else throw new Error('Private Tampermonkey storage is unavailable; token was not saved.');
+    }
+
+    const payload = { app: APP, version: VERSION, exportedAt: now(), origin: ORIGIN, state };
+    const content = JSON.stringify(payload, null, 2);
+    const encoded = btoa(unescape(encodeURIComponent(content)));
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const reportPath = 'reports/' + stamp.slice(0, 10) + '/noypi-qa-report-' + stamp + '.json';
+    const apiUrl = 'https://api.github.com/repos/' + GITHUB_REPO + '/contents/' + reportPath;
+
+    const result = await new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        method: 'PUT',
+        url: apiUrl,
+        headers: {
+          'Authorization': 'Bearer ' + token,
+          'Accept': 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+          'X-GitHub-Api-Version': '2022-11-28'
+        },
+        data: JSON.stringify({
+          message: 'Upload Noypi QA report ' + stamp,
+          content: encoded,
+          branch: 'main'
+        }),
+        timeout: 30000,
+        onload: response => {
+          if (response.status >= 200 && response.status < 300) resolve(response);
+          else reject(new Error('GitHub upload failed (HTTP ' + response.status + '). Check token permissions and repository access.'));
+        },
+        onerror: () => reject(new Error('Network error while uploading the QA report to GitHub.')),
+        ontimeout: () => reject(new Error('GitHub upload timed out.'))
+      });
+    });
+
+    state.githubUpload = { status: 'uploaded', path: reportPath, uploadedAt: now() };
+    saveStore();
+    return true;
+  };
+
   const reset = () => {
     if (state.fullAutoRunning || state.autoExploring) {
       addFinding('warning', 'Full reset', 'Wait for the current automatic test to finish before resetting.');
@@ -497,8 +553,19 @@
       await checkLinks();
       state.fullAutoProgress = 'Saving consolidated report'; saveStore(); render();
       makeSnapshot();
-      state.fullAutoProgress = 'Finished — report downloaded';
-      saveStore(); exportData('json');
+      state.fullAutoProgress = 'Uploading report to GitHub…';
+      saveStore(); render();
+      try {
+        const uploaded = await uploadReportToGitHub();
+        if (uploaded) state.fullAutoProgress = 'Finished — report uploaded to GitHub';
+        else { state.fullAutoProgress = 'Finished — upload skipped; report downloaded'; exportData('json'); }
+      } catch (uploadError) {
+        state.githubUpload = { status: 'failed', error: clean(uploadError.message), attemptedAt: now() };
+        state.fullAutoProgress = 'GitHub upload failed — report downloaded as backup';
+        addFinding('warning', 'GitHub report upload', clean(uploadError.message));
+        exportData('json');
+      }
+      saveStore();
     } catch (err) {
       addFinding('error', 'Auto test', clean(err.message || err));
       state.fullAutoProgress = 'Stopped with an error — review results below';
@@ -526,6 +593,12 @@
       status.append(controls);
     } else status.append(el('p','warning','Keep this browser tab open. Navigation checks are in progress.'));
     panel.append(status);
+    const uploadInfo = state.githubUpload
+      ? (state.githubUpload.status === 'uploaded'
+          ? 'GitHub: uploaded · ' + state.githubUpload.path
+          : 'GitHub: last upload failed · ' + (state.githubUpload.error || 'unknown error'))
+      : 'GitHub: token will be requested on the first completed test.';
+    panel.append(el('p','muted', uploadInfo));
 
     const stats=el('div','grid');
     [['Screens',Object.keys(state.pages).length],['Scans',state.counters.scans],['Findings',state.findings.length],['Errors',state.errors.length],['Money evidence',(state.economics||[]).length],['Navigation checks',(state.exploreLog||[]).length]].forEach(([k,v])=>{const c=el('div','stat');c.append(el('span','muted',k),el('b','',String(v)));stats.append(c);});
