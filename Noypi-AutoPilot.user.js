@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi AutoPilot
 // @namespace    noypi-bot
-// @version      9.8.7
+// @version      9.8.8
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @description  Plays Noypi: Buhay at Bayan on its own. Smart, safety-first automation with independent module toggles and presets. Role-model character: no crime, no gambling, no bothering other players - ever.
@@ -12,7 +12,7 @@
 
 
 /*
-  VERSION 9.8.7
+  VERSION 9.8.8
   - Uses QA findings to clarify that the landing-page scanner cannot discover SPA-only panels.
   - Disables automatic page reload by default and migrates older saved settings safely.
   - Stops auto-clicking the game update refresh prompt; the player decides when to refresh.
@@ -437,11 +437,60 @@
     box.innerHTML = '<div style="display:flex;gap:6px;padding:8px;border-bottom:1px solid #3a544a;flex-wrap:wrap">' +
       '<b style="flex:1;align-self:center">Bot report</b>' +
       '<button id="nbr-copy">Copy</button><button id="nbr-save">Download</button>' +
+      '<button id="nbr-send">Send to GitHub</button><span id="nbr-send-status" style="align-self:center;color:#9fd6b8">Ready</span>' +
       '<button id="nbr-reset">Reset</button><button id="nbr-close">Close</button></div>' +
       '<pre id="nbr-text" style="margin:0;padding:8px;overflow:auto;flex:1;white-space:pre-wrap"></pre>';
     document.body.append(box);
     $('nbr-text').textContent = text;
     $('nbr-close').onclick = () => box.remove();
+    $('nbr-send').onclick = () => {
+      const sendButton = $('nbr-send'), status = $('nbr-send-status');
+      if (sendButton.disabled) return;
+      sendButton.disabled = true;
+      status.textContent = 'Waiting for QA uploader…';
+      status.style.color = '#f4d58a';
+      const requestId = 'autopilot-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      let finished = false;
+      const finish = (result) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timeout);
+        window.removeEventListener('noypi:autopilot-upload-result', onResult);
+        sendButton.disabled = false;
+        if (result.status === 'uploaded') {
+          status.textContent = '✓ Sent to GitHub';
+          status.style.color = '#9fd6b8';
+          sendButton.textContent = 'Send Again';
+        } else {
+          status.textContent = result.error || (result.status === 'cancelled' ? 'Upload cancelled' : 'Upload failed');
+          status.style.color = '#ff9b8a';
+        }
+      };
+      const onResult = (event) => {
+        let result;
+        try { result = JSON.parse(String(event.detail || '{}')); } catch (_) { return; }
+        if (result.requestId !== requestId) return;
+        finish(result);
+      };
+      window.addEventListener('noypi:autopilot-upload-result', onResult);
+      const timeout = setTimeout(() => finish({ status: 'failed', error: 'No QA uploader response. Make sure Noypi Game Testing Suite is installed and enabled.' }), 30000);
+      try {
+        const report = reportText();
+        const payload = {
+          app: 'Noypi AutoPilot',
+          version: '9.8.8',
+          exportedAt: new Date().toISOString(),
+          origin: location.origin,
+          reportText: report,
+          activityData: R
+        };
+        window.dispatchEvent(new CustomEvent('noypi:autopilot-upload-request', {
+          detail: JSON.stringify({ requestId, payload })
+        }));
+      } catch (error) {
+        finish({ status: 'failed', error: 'Could not prepare report: ' + (error.message || error) });
+      }
+    };
     $('nbr-copy').onclick = () => {
       const done = () => { $('nbr-copy').textContent = 'Copied'; };
       try { navigator.clipboard.writeText(text).then(done, () => { const r = document.createRange(); r.selectNodeContents($('nbr-text')); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); done(); }); } catch (e) {}
