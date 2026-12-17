@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         Noypi AutoPilot
 // @namespace    noypi-bot
-// @version      9.9.0
+// @version      9.9.1
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @description  Plays Noypi: Buhay at Bayan on its own. Smart, safety-first automation with independent module toggles and presets. Role-model character: no crime, no gambling, no bothering other players - ever.
 // @match        https://noypi.pedronank.workers.dev/*
+// @match        http://noypi.pedronank.workers.dev/*
 // @run-at       document-idle
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -15,7 +16,9 @@
 
 
 /*
-  VERSION 9.9.0
+  VERSION 9.9.1
+  - Repairs startup: build the panel as soon as the document body exists instead of waiting forever for optional game UI selectors.
+  - Keep game-dependent automation safe: the normal tick loop already waits for the character/game state before acting.
   - Uses QA findings to clarify that the landing-page scanner cannot discover SPA-only panels.
   - Disables automatic page reload by default and migrates older saved settings safely.
   - Stops auto-clicking the game update refresh prompt; the player decides when to refresh.
@@ -2192,19 +2195,46 @@
   window.NOYPI_BOT = api;
 
 
-  // wait for the game UI, then go
+  // Initialize the control panel as soon as the page body exists.
+  // Do not wait for optional game selectors: these can be delayed or renamed by SPA updates.
+  // The tick loop independently waits for window.GAME and a loaded character before taking action.
+  let bootDone = false;
+  const bootStartedAt = Date.now();
   const boot = setInterval(() => {
-    if (window.GAME && $('ui') && $('explore-actions')) {
+    if (bootDone) { clearInterval(boot); return; }
+    if (document.body) {
+      bootDone = true;
       clearInterval(boot);
-      // first run ever: start as the all-in-one bot; after that, your panel choices
-      let first = false;
-      try { first = !localStorage.getItem('noypi-bot-cfg'); } catch (e) {}
-      if (first) api.preset('allinone'); else loadCfg();
-      loadReport();
-      hookMap();
-      panel();
-      if (CFG.setupDone) api.start();
-      else { devTab = 'Setup'; showDev(); note('setup: finish Setup, then tap Start'); const b = $('noypi-bot-toggle'); if (b) b.textContent = 'Start'; }
+      try {
+        // first run ever: start as the all-in-one bot; after that, your panel choices
+        let first = false;
+        try { first = !localStorage.getItem('noypi-bot-cfg'); } catch (e) {}
+        if (first) api.preset('allinone'); else loadCfg();
+        loadReport();
+        hookMap();
+        panel();
+        if (CFG.setupDone) api.start();
+        else {
+          devTab = 'Setup';
+          showDev();
+          note('setup: finish Setup, then tap Start');
+          const b = $('noypi-bot-toggle');
+          if (b) b.textContent = 'Start';
+        }
+        if (!window.GAME) note('panel ready; waiting for game state');
+      } catch (err) {
+        console.error('[Noypi AutoPilot] startup failed:', err);
+        try {
+          const diagnostic = document.createElement('div');
+          diagnostic.id = 'noypi-bot-startup-error';
+          diagnostic.textContent = 'Noypi AutoPilot startup error: ' + (err && err.message ? err.message : String(err));
+          diagnostic.style.cssText = 'position:fixed;right:8px;bottom:8px;z-index:100000;background:#7b2020;color:#fff;padding:10px;border-radius:8px;max-width:90vw;font:12px monospace';
+          document.body.appendChild(diagnostic);
+        } catch (displayErr) {}
+      }
+    } else if (Date.now() - bootStartedAt > 30000) {
+      clearInterval(boot);
+      console.error('[Noypi AutoPilot] startup timeout: document.body was not available');
     }
-  }, 2000);
+  }, 500);
 })();
