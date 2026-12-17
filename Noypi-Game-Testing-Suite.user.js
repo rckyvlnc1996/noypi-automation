@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.5.9';
+  const VERSION = '1.6.0';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -30,7 +30,7 @@
   const MAX_PAGES = 40;
   const MAX_LINK_CHECKS = 100;
   const KEYWORDS = {
-    careers: ['career','job','work','employment','profession','occupation','police','military','firefighter','teacher','doctor','nurse','salary','promotion','rank','application'],
+    careers: ['career','job','work','employment','profession','occupation','police','military','marine','mayor','politics','seminar','session','attendance','attend','register','registration','schedule','training','course','academy','qualification','certificate','license','promotion','rank','candidacy','campaign','election','application'],
     business: ['business','shop','store','company','entrepreneur','investment','profit','income','market'],
     activities: ['activity','mission','quest','task','event','training','school','education','skill'],
     economy: ['money','cash','peso','wallet','bank','salary','pay','reward','price','cost','expense','profit','revenue','fee','tax','rent','maintenance','interest','investment','capital','buy','sell','market']
@@ -784,33 +784,63 @@
       addFinding('pass','Systematic exploration',`Safe navigation exploration finished: ${inspected} changed view(s) captured.`,location.href,'This is limited to visible navigation-like controls; it does not prove every hidden/locked game feature was found.');
     } finally { state.autoExploring=false; saveStore(); render(); }
   };
-  const stopAutoExplore = () => { state.autoExploring=false; addFinding('warning','Systematic exploration','Stop requested. Current navigation check will finish before stopping.'); saveStore(); render(); };
-
+  const stopAutoExplore = () => { state.autoExp  // Career audit: classify captured UI and source evidence by lifecycle stage.
+  // This remains read-only; button labels are recorded as evidence, never clicked.
   const careerAudit = () => {
     const pages = Object.values(state.pages);
     if (!pages.length) return addFinding('warning', 'Career audit', 'Scan game pages before running a career audit.');
-    const all = pages.map(p => `${p.title}\n${(p.headings||[]).join('\n')}\n${p.bodyText||''}`).join('\n').toLowerCase();
-    const terms = KEYWORDS.careers;
-    const found = terms.filter(t => all.includes(t));
-    const checks = [
-      ['Job/career information', ['job','career','work','employment','profession']],
-      ['Salary/pay information', ['salary','pay','wage','income']],
-      ['Entry requirements', ['requirement','qualification','education','level','license']],
-      ['Promotion/rank progression', ['promotion','rank','level up','promote']],
-      ['Application flow', ['apply','application','interview','hire']],
-      ['Work schedule or energy cost', ['schedule','shift','energy','hours','cooldown']]
+    const lifecycle = [
+      ['Career tracks and roles', ['police','marine','military','mayor','politics','career','profession','rank','officer']],
+      ['Education and qualifications', ['school','education','degree','diploma','qualification','certificate','license','licence','exam']],
+      ['Seminars, courses and training', ['seminar','course','training','academy','workshop','session']],
+      ['Registration and attendance', ['register','registration','attend','attendance','present','enrol','enroll']],
+      ['Schedules and deadlines', ['schedule','upcoming','deadline','date','time','calendar','available']],
+      ['Experience and progression', ['experience','exp','promotion','promote','level','rank','service','duty']],
+      ['Applications and candidacy', ['application','apply','candidate','candidacy','mayor','campaign','election']]
     ];
-    const report = checks.map(([label, words]) => ({ area: label, evidence: words.filter(w => all.includes(w)), status: words.some(w => all.includes(w)) ? 'evidence found' : 'not found in scanned pages' }));
+    const pageEvidence = pages.map(p => {
+      const text = (p.title+'\n'+(p.headings||[]).join('\n')+'\n'+(p.bodyText||'')).toLowerCase();
+      const buttons = (p.buttons||[]).map(b => clean(b.text)).filter(Boolean);
+      const relevantButtons = buttons.filter(label =>
+        /seminar|session|attend|attendance|register|registration|training|course|schedule|career|police|marine|military|mayor|politic|candidate|candidacy|rank|promotion|exam|license|qualification|certificate|academy/i.test(label)
+      );
+      return {
+        page: p.title || p.url,
+        url: p.url,
+        matchedAreas: lifecycle.filter(([,words])=>words.some(w=>text.includes(w))).map(([label])=>label),
+        relevantButtons: unique(relevantButtons).slice(0,80),
+        relevantHeadings: (p.headings||[]).filter(h=>/career|seminar|session|attend|register|training|course|police|marine|military|mayor|politic|rank|promotion|exam|license|qualification|certificate|academy/i.test(h)).slice(0,40),
+        evidenceSnippets: (p.bodyText||'').split(/(?<=[.!?])\s+/).filter(s=>/seminar|session|attend|attendance|register|registration|training|course|schedule|career|police|marine|military|mayor|politic|candidate|candidacy|rank|promotion|exam|license|qualification|certificate|academy/i.test(s)).slice(0,30).map(s=>clean(s).slice(0,300))
+      };
+    }).filter(p=>p.matchedAreas.length||p.relevantButtons.length||p.relevantHeadings.length||p.evidenceSnippets.length);
+    const all = pages.map(p => `${p.title}\n${(p.headings||[]).join('\n')}\n${p.bodyText||''}`).join('\n').toLowerCase();
     const sourceNames=(state.sourceAudit?.modules||[]).flatMap(m=>[
       ...(m.stateProperties||[]).map(name=>({module:m.id,kind:'state',name})),
       ...(m.functionNames||[]).map(name=>({module:m.id,kind:'function',name}))
     ]);
-    const careerSymbols=sourceNames.filter(x=>/career|profession|job|work|employ|promotion|promot|rank|skill|level|license|diploma|exam|salary|wage|pay|experience|xp/i.test(x.name));
-    const economySymbols=sourceNames.filter(x=>/money|cash|wallet|bank|salary|wage|pay|income|revenue|profit|expense|cost|price|business|market|rent|tax|interest|capital/i.test(x.name));
-    const enriched={visibleEvidence:report,sourceEvidence:{careerSymbolCount:careerSymbols.length,economySymbolCount:economySymbols.length,
-      careerSymbols:careerSymbols.slice(0,120),economySymbols:economySymbols.slice(0,120),
-      note:'Symbol names are discovery clues only; they do not prove a feature is active or unlocked.'}};
-    addFinding('pass','Career audit',`Career-related terms found: ${found.join(', ') || 'none'}; ${careerSymbols.length} relevant source symbols discovered.`,location.href,JSON.stringify(enriched,null,2));
+    const careerSymbols=sourceNames.filter(x=>/career|profession|job|work|employ|promotion|promot|rank|skill|level|license|diploma|exam|salary|wage|pay|experience|xp|seminar|session|attend|register|course|training|academy|candidate|mayor|politic/i.test(x.name));
+    const lifecycleSummary=lifecycle.map(([area,words])=>({
+      area,
+      status:words.some(w=>all.includes(w))?'evidence found':'not found in captured pages',
+      termsFound:words.filter(w=>all.includes(w))
+    }));
+    const enriched={
+      lifecycleSummary,
+      capturedCareerPages:pageEvidence.slice(0,100),
+      sourceEvidence:{
+        careerSymbolCount:careerSymbols.length,
+        careerSymbols:careerSymbols.slice(0,160),
+        note:'Visible labels and source symbols are discovery evidence only. They do not prove an activity is available, completed, or safe to automate.'
+      },
+      coverageNote:'Read-only audit of screens actually captured. Missing evidence means not observed in this run, not proof that the game has no such feature.'
+    };
+    const found=KEYWORDS.careers.filter(t=>all.includes(t));
+    addFinding('pass','Career lifecycle audit',
+      `Captured ${pageEvidence.length} career-relevant page(s); ${careerSymbols.length} career-related source symbol(s); evidence terms: ${found.join(', ')||'none'}.`,
+      location.href,JSON.stringify(enriched,null,2));
+    return enriched;
+  };
+nd.join(', ') || 'none'}; ${careerSymbols.length} relevant source symbols discovered.`,location.href,JSON.stringify(enriched,null,2));
     return enriched;
   };
 
