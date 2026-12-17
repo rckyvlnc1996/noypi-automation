@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.5.1
+// @version      1.5.2
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.5.1';
+  const VERSION = '1.5.2';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -159,9 +159,11 @@
     }
     return typeof value === 'number' ? value : (value ? 1 : 0);
   };
-  // Discover only structural metadata from the page context. Never read storage values,
-  // account tokens, chat, or full save data.
+  // Discover structural metadata once per document. Never read storage values,
+  // account tokens, chat, or full save data. The cached metadata keeps each audit small.
+  let runtimeDiscoveryCache = null;
   const discoverPageRuntime = () => {
+    if (runtimeDiscoveryCache) return runtimeDiscoveryCache;
     const match = /(game|noypi|app|state|store|save|persist|redux|zustand|firebase|supabase|react|vue|angular|database|worker)/i;
     const globalCandidates = [];
     try {
@@ -183,18 +185,31 @@
       }
     } catch (_) {}
     const scriptFiles = [];
-    const addScript = raw => {
+    const addScript = (raw, meta = {}) => {
       try {
         const u = new URL(raw, location.href);
         const path = u.origin + u.pathname;
-        if (/\.(js|mjs)$/i.test(u.pathname) && !scriptFiles.includes(path)) scriptFiles.push(path);
+        if (/\.(js|mjs)$/i.test(u.pathname) && !scriptFiles.some(x => x.url === path)) {
+          scriptFiles.push({
+            url:path,
+            initiatorType:String(meta.initiatorType || 'script').slice(0,30),
+            durationMs:typeof meta.duration === 'number' ? Math.round(meta.duration) : null,
+            transferBytes:typeof meta.transferSize === 'number' && meta.transferSize > 0 ? meta.transferSize : null,
+            decodedBytes:typeof meta.decodedBodySize === 'number' && meta.decodedBodySize > 0 ? meta.decodedBodySize : null
+          });
+        }
       } catch (_) {}
     };
     try { for (const el of [...document.scripts].slice(0,80)) if (el.src) addScript(el.src); } catch (_) {}
     try {
       for (const entry of PAGE.performance.getEntriesByType('resource')) {
-        try { if (/\.(js|mjs)$/i.test(new URL(entry.name, location.href).pathname)) addScript(entry.name); } catch (_) {}
-        if (scriptFiles.length >= 60) break;
+        let isScript = false;
+        try {
+          const path = new URL(entry.name, location.href).pathname;
+          isScript = /\.(js|mjs)$/i.test(path) || entry.initiatorType === 'script';
+        } catch (_) {}
+        if (isScript) addScript(entry.name, entry);
+        if (scriptFiles.length >= 80) break;
       }
     } catch (_) {}
     const storageKeyNames = [];
@@ -215,11 +230,13 @@
         if (props.length) frameworkMarkers.push({element:el.id || el.tagName.toLowerCase(),properties:props.slice(0,8)});
       }
     } catch (_) {}
-    return {
+    runtimeDiscoveryCache = {
+      capturedAt:now(),
       accessContext: PAGE === window ? 'same-window fallback' : 'unsafeWindow page context',
-      globalCandidates, scriptFiles:scriptFiles.slice(0,60),
+      globalCandidates, scriptFiles:scriptFiles.slice(0,80),
       storageKeyNames:[...new Set(storageKeyNames)].slice(0,40), frameworkMarkers
     };
+    return runtimeDiscoveryCache;
   };
 
   const objectShape = (value, limit = 60) => {
@@ -246,17 +263,28 @@
     if (!S || typeof S !== 'object') {
       const gameKeys = [];
       try { if (G && typeof G === 'object') gameKeys.push(...Object.getOwnPropertyNames(G).slice(0,80)); } catch (_) {}
+      const api=PAGE.NOYPI_BOT;
+      let botStatus=null;
+      try {
+        if (api && typeof api.status === 'function') {
+          const st=api.status();
+          botStatus={running:!!st.running,goal:st.goal||null,milestone:st.milestone||null,
+            worth:typeof st.worth==='number'?st.worth:null,
+            fields:st.fields||null,modulesOn:Array.isArray(st.modulesOn)?st.modulesOn.slice(0,50):[]};
+        }
+      } catch (e) { botStatus={readError:clean(e.message).slice(0,140)}; }
       state.runtimeDiagnostics = {
         capturedAt:now(), accessContext:discovery.accessContext, discovery,
         gameGlobalFound:!!G, gameKeys,
-        noypiBot:{found:!!PAGE.NOYPI_BOT, shape:objectShape(PAGE.NOYPI_BOT,30)},
-        buhayUI:{found:!!PAGE.BuhayUI, shape:objectShape(PAGE.BuhayUI,30)},
+        noypiBot:{found:!!api, shape:objectShape(api,30), status:botStatus},
+        buhayUI:{found:!!PAGE.BuhayUI, shape:objectShape(PAGE.BuhayUI,30),
+          openType:typeof PAGE.BuhayUI?.open},
         botPanelPresent:!!document.getElementById('noypi-bot')
       };
       return {
         available:false, capturedAt:now(),
         reason:G ? 'Page GAME object exists but GAME.S is missing or not an object' : 'Page GAME global not found',
-        gameKeys, discovery
+        gameKeys
       };
     }
     const workerMap = S.workers && typeof S.workers === 'object' ? S.workers : {};
@@ -297,6 +325,16 @@
       degrees:auditCount(S.degrees), documents:auditCount(S.docs)
     };
     // One compact structural snapshot for the report; do not duplicate it in every audit row.
+    const api=PAGE.NOYPI_BOT;
+    let botStatus=null;
+    try {
+      if(api && typeof api.status==='function') {
+        const st=api.status();
+        botStatus={running:!!st.running,goal:st.goal||null,milestone:st.milestone||null,
+          worth:typeof st.worth==='number'?st.worth:null,
+          fields:st.fields||null,modulesOn:Array.isArray(st.modulesOn)?st.modulesOn.slice(0,50):[]};
+      }
+    } catch(e) { botStatus={readError:clean(e.message).slice(0,140)}; }
     state.runtimeDiagnostics = {
       capturedAt:now(), accessContext:discovery.accessContext, discovery,
       gameKeys:objectShape(G,100), stateKeys:objectShape(S,160),
@@ -304,8 +342,8 @@
       jobShape:objectShape(S.job,50), jobPreview:scalarPreview(S.job,['id','name','type','lv','pay','gov','days','at','place','town','region','sh','adv','chg']),
       fieldSampleShapes:fields.slice(0,3).map(f=>objectShape(f,60)),
       workerMapSample:Object.entries(workerMap).slice(0,8).map(([key,value])=>({site:String(key).slice(0,100),shape:objectShape(value,20),assignedCount:workerCountFor(value)})),
-      noypiBot:{found:!!PAGE.NOYPI_BOT, shape:objectShape(PAGE.NOYPI_BOT,30)},
-      buhayUI:{found:!!PAGE.BuhayUI, shape:objectShape(PAGE.BuhayUI,30)},
+      noypiBot:{found:!!api, shape:objectShape(api,30), status:botStatus},
+      buhayUI:{found:!!PAGE.BuhayUI, shape:objectShape(PAGE.BuhayUI,30),openType:typeof PAGE.BuhayUI?.open},
       botPanelPresent:!!document.getElementById('noypi-bot'),
       botRelatedDomIds:[...document.querySelectorAll('[id]')].map(el=>el.id).filter(id=>/^noypi-bot/i.test(id)).slice(0,30)
     };
@@ -926,8 +964,9 @@
       if (rd.stateKeys?.keys?.length) diag.append(el('p','muted','GAME.S keys: '+rd.stateKeys.keys.join(', ').slice(0,2400)));
       if (rd.keyGroups?.length) diag.append(el('p','muted','Relevant state groups: '+rd.keyGroups.join(', ')));
       if (rd.jobPreview && Object.keys(rd.jobPreview).length) diag.append(el('p','muted','Job fields: '+JSON.stringify(rd.jobPreview)));
-      if (rd.discovery?.scriptFiles?.length) diag.append(el('p','muted','Loaded JS files: '+rd.discovery.scriptFiles.join(' · ').slice(0,2600)));
+      if (rd.discovery?.scriptFiles?.length) diag.append(el('p','muted','Loaded JS files: '+rd.discovery.scriptFiles.map(x=>typeof x==='string'?x:(x.url+' ['+x.initiatorType+(x.decodedBytes?'; '+x.decodedBytes+' bytes':'')+']')).join(' · ').slice(0,2600)));
       if (rd.buhayUI?.keys?.length) diag.append(el('p','muted','BuhayUI keys: '+rd.buhayUI.keys.join(', ')));
+      if (rd.noypiBot?.status) diag.append(el('p','muted','AutoPilot status: '+JSON.stringify(rd.noypiBot.status).slice(0,900)));
       if (rd.workerMapSample?.length) diag.append(el('p','muted','Worker map samples: '+rd.workerMapSample.map(x=>x.site+' ('+x.assignedCount+')').join(' · ').slice(0,1800)));
       if (rd.discovery?.frameworkMarkers?.length) diag.append(el('p','muted','Framework markers: '+JSON.stringify(rd.discovery.frameworkMarkers).slice(0,900)));
       if (rd.discovery?.storageKeyNames?.length) diag.append(el('p','muted','Matching storage key names only (values not read): '+rd.discovery.storageKeyNames.join(', ')));
