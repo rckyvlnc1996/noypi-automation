@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.7.1
+// @version      1.7.2
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Full-coverage screen, workflow, career, farming, and read-only system investigation suite.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.7.1';
+  const VERSION = '1.7.2';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -389,7 +389,7 @@
   const getPageData = () => {
     const title = clean(document.title);
     const headings = [...document.querySelectorAll('h1,h2,h3,h4,[role="heading"]')].filter(visible).map(textOf).filter(Boolean);
-    const buttons = [...document.querySelectorAll('button,[role="button"],[role="tab"],[role="menuitem"],[role="switch"],[role="checkbox"],[role="radio"],summary,input[type="button"],input[type="submit"],input[type="reset"]')].filter(visible).map(el => {
+    const buttons = [...document.querySelectorAll('button,[role="button"],[role="tab"],[role="menuitem"],[role="switch"],[role="checkbox"],[role="radio"],summary,[onclick],[tabindex]:not([tabindex="-1"]),input[type="button"],input[type="submit"],input[type="reset"]')].filter(visible).map(el => {
       const attrs={};
       for(const name of ['id','name','type','role','aria-label','aria-controls','aria-expanded','aria-haspopup','aria-pressed','data-action','data-testid','title']){
         const value=el.getAttribute(name); if(value) attrs[name]=String(value).slice(0,140);
@@ -467,6 +467,7 @@
       for(const item of value||[]){const k=JSON.stringify(item);if(!seen.has(k)){seen.add(k);base[key].push(item);}}
     };
     let samples=0,moved=0,expanded=0;
+    const scrollCoverage=[];
     const maxSamples=Math.max(1,Math.min(MAX_DEEP_SAMPLES,Number(sampleLimit)||MAX_DEEP_SAMPLES));
     const capture=()=>{
       const part=getPageData(); samples++;
@@ -481,9 +482,10 @@
         const remainingTargets=Math.max(1,targets.length-index);
         const targetBudget=Math.max(1,Math.floor((maxSamples-samples)/remainingTargets));
         let localSamples=0, lastTop=-1, stagnant=0;
+        const targetInfo={label:clean(target.getAttribute('aria-label')||target.id||target.getAttribute('role')||target.tagName.toLowerCase()).slice(0,100),className:String(target.className?.baseVal||target.className||'').slice(0,100),initialScrollHeight:target.scrollHeight,clientHeight:target.clientHeight,maxScroll:Math.max(0,target.scrollHeight-target.clientHeight),samples:0,reachedBottom:false,lazyExpanded:false};
         // Begin at the saved position, then traverse the complete scroll range.
         try{target.scrollTop=0;}catch(_){}
-        await sleep(160); capture(); localSamples++;
+        await sleep(160); capture(); localSamples++; targetInfo.samples++;
         while(samples<maxSamples && localSamples<targetBudget){
           const max=Math.max(0,target.scrollHeight-target.clientHeight);
           const step=Math.max(90,Math.floor(target.clientHeight*.58));
@@ -495,11 +497,16 @@
           if(Math.abs(target.scrollTop-lastTop)>2)moved++;
           else stagnant++;
           const oldHeight=target.scrollHeight;
-          capture(); localSamples++;
-          if(target.scrollHeight>oldHeight+20)expanded++;
+          capture(); localSamples++; targetInfo.samples++;
+          if(target.scrollHeight>oldHeight+20){expanded++;targetInfo.lazyExpanded=true;}
           // Lazy/virtualized lists may extend as the bottom is approached.
           if(stagnant>=2)break;
         }
+        targetInfo.finalScrollHeight=target.scrollHeight;
+        targetInfo.finalScrollTop=target.scrollTop;
+        targetInfo.reachedBottom=target.scrollTop+target.clientHeight>=target.scrollHeight-4;
+        targetInfo.maxScroll=Math.max(targetInfo.maxScroll,target.scrollHeight-target.clientHeight);
+        scrollCoverage.push(targetInfo);
       }
     } finally {
       for(const p of saved){try{if(p.el.isConnected){p.el.scrollTop=p.top;p.el.scrollLeft=p.left;}}catch(_){}}
@@ -509,12 +516,15 @@
     base.deepScan={enabled:true,detectedScrollContainers:candidates.length,scrollContainers:targets.length,
       viewportSamples:samples,successfulScrollMoves:moved,lazyLoadExpansions:expanded,
       inspectedDomNodes:nodes.length,restoredScrollPositions:true,maxSamples,
+      scrollCoverage,containersReachedBottom:scrollCoverage.filter(x=>x.reachedBottom).length,
+      containersNotFullyReached:scrollCoverage.filter(x=>!x.reachedBottom).length,
+      containerLimitReached:candidates.length>targets.length,sampleLimitReached:samples>=maxSamples,
       coverage:targets.length?'nested scrollable regions sampled':'no qualifying scrollable overflow regions found'};
     state.pages[base.url]=base; recordGameAudit(base.gameStateAudit);
     state.counters.scans++; state.lastRun=now();
     addFinding(targets.length?'pass':'warning','Deep page scan',
-      'Scanned '+samples+' viewport position(s); detected '+candidates.length+' scrollable region(s), sampled '+targets.length+', moved '+moved+' time(s), lazy expansions '+expanded+'.',
-      base.url,base.deepScan.coverage+'. '+base.headings.length+' headings, '+base.links.length+' links, '+base.buttons.length+' buttons, '+base.inputs.length+' inputs. Scroll positions restored; no game actions clicked.');
+      'Scanned '+samples+' viewport position(s); detected '+candidates.length+' scrollable region(s), sampled '+targets.length+', reached bottom in '+scrollCoverage.filter(x=>x.reachedBottom).length+', incomplete '+scrollCoverage.filter(x=>!x.reachedBottom).length+', moved '+moved+' time(s), lazy expansions '+expanded+'.',
+      base.url,base.deepScan.coverage+'. '+base.headings.length+' headings, '+base.links.length+' links, '+base.buttons.length+' controls, '+base.inputs.length+' inputs. Scroll positions restored; no game actions clicked.');
     saveStore(); render(); return base;
   };
 
