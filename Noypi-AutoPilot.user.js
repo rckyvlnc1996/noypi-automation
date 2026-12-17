@@ -7,12 +7,15 @@
 // @description  Plays Noypi: Buhay at Bayan on its own. Smart, safety-first automation with independent module toggles and presets. Role-model character: no crime, no gambling, no bothering other players - ever.
 // @match        https://noypi.pedronank.workers.dev/*
 // @run-at       document-idle
-// @grant        none
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_xmlhttpRequest
+// @connect      api.github.com
 // ==/UserScript==
 
 
 /*
-  VERSION 9.8.8
+  VERSION 9.8.9
   - Uses QA findings to clarify that the landing-page scanner cannot discover SPA-only panels.
   - Disables automatic page reload by default and migrates older saved settings safely.
   - Stops auto-clicking the game update refresh prompt; the player decides when to refresh.
@@ -427,6 +430,38 @@
     R.recent.slice(-40).forEach((x) => L.push('   ' + x));
     return L.join('\n');
   }
+  const AP_GITHUB_TOKEN_KEY = 'noypi_autopilot_github_token';
+  const uploadAutoPilotReport = async () => {
+    if (typeof GM_xmlhttpRequest !== 'function') throw new Error('Tampermonkey request permission is unavailable. Please update/reinstall AutoPilot.');
+    let token = '';
+    try { token = typeof GM_getValue === 'function' ? GM_getValue(AP_GITHUB_TOKEN_KEY, '') : ''; } catch (_) {}
+    if (!token) {
+      token = prompt('AutoPilot GitHub setup: paste your fine-grained GitHub token. It will be saved privately for AutoPilot on this device. This is separate from the QA token.');
+      if (!token) return false;
+      token = String(token).trim();
+      if (!token) return false;
+      if (typeof GM_setValue === 'function') GM_setValue(AP_GITHUB_TOKEN_KEY, token);
+      else throw new Error('Private Tampermonkey storage is unavailable; token was not saved.');
+    }
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const reportPath = 'reports/autopilot/' + stamp.slice(0, 10) + '/noypi-autopilot-report-' + stamp + '.json';
+    const payload = { app: 'Noypi AutoPilot', version: '9.8.9', exportedAt: new Date().toISOString(), origin: location.origin, reportText: reportText(), activityData: R };
+    const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload, null, 2))));
+    await new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        method: 'PUT',
+        url: 'https://api.github.com/repos/rckyvlnc1996/noypi-automation/contents/' + reportPath,
+        headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
+        data: JSON.stringify({ message: 'Upload Noypi AutoPilot report ' + stamp, content: encoded, branch: 'main' }),
+        timeout: 30000,
+        onload: response => response.status >= 200 && response.status < 300 ? resolve(response) : reject(new Error('GitHub upload failed (HTTP ' + response.status + '). Check token permissions and repository access.')),
+        onerror: () => reject(new Error('Network error while uploading the AutoPilot report.')),
+        ontimeout: () => reject(new Error('GitHub upload timed out.'))
+      });
+    });
+    return reportPath;
+  };
+
   function showReport() {
     let box = $('noypi-bot-report');
     if (box) { box.remove(); return; }
@@ -443,52 +478,27 @@
     document.body.append(box);
     $('nbr-text').textContent = text;
     $('nbr-close').onclick = () => box.remove();
-    $('nbr-send').onclick = () => {
+    $('nbr-send').onclick = async () => {
       const sendButton = $('nbr-send'), status = $('nbr-send-status');
       if (sendButton.disabled) return;
       sendButton.disabled = true;
       status.textContent = 'Sending AutoPilot report only…';
       status.style.color = '#f4d58a';
-      const requestId = 'autopilot-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
-      let finished = false;
-      const finish = (result) => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(timeout);
-        window.removeEventListener('noypi:autopilot-upload-result', onResult);
-        sendButton.disabled = false;
-        if (result.status === 'uploaded') {
-          status.textContent = '✓ Sent to GitHub';
+      try {
+        const reportPath = await uploadAutoPilotReport();
+        if (!reportPath) {
+          status.textContent = 'Upload cancelled';
+          status.style.color = '#ff9b8a';
+        } else {
+          status.textContent = '✓ AutoPilot report sent';
           status.style.color = '#9fd6b8';
           sendButton.textContent = 'Send AutoPilot Again';
-        } else {
-          status.textContent = result.error || (result.status === 'cancelled' ? 'Upload cancelled' : 'Upload failed');
-          status.style.color = '#ff9b8a';
         }
-      };
-      const onResult = (event) => {
-        let result;
-        try { result = JSON.parse(String(event.detail || '{}')); } catch (_) { return; }
-        if (result.requestId !== requestId) return;
-        finish(result);
-      };
-      window.addEventListener('noypi:autopilot-upload-result', onResult);
-      const timeout = setTimeout(() => finish({ status: 'failed', error: 'No QA uploader response. Make sure Noypi Game Testing Suite is installed and enabled.' }), 30000);
-      try {
-        const report = reportText();
-        const payload = {
-          app: 'Noypi AutoPilot',
-          version: '9.8.8',
-          exportedAt: new Date().toISOString(),
-          origin: location.origin,
-          reportText: report,
-          activityData: R
-        };
-        window.dispatchEvent(new CustomEvent('noypi:autopilot-upload-request', {
-          detail: JSON.stringify({ requestId, payload })
-        }));
       } catch (error) {
-        finish({ status: 'failed', error: 'Could not prepare report: ' + (error.message || error) });
+        status.textContent = error.message || 'AutoPilot upload failed';
+        status.style.color = '#ff9b8a';
+      } finally {
+        sendButton.disabled = false;
       }
     };
     $('nbr-copy').onclick = () => {
