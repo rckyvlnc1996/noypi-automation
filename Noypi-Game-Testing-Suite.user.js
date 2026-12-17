@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.5.7
+// @version      1.5.8
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.5.7';
+  const VERSION = '1.5.8';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -953,7 +953,7 @@
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 3000);
   };
 
-  // GitHub uploader shared by QA reports and the AutoPilot manual-send button.
+  // GitHub transport: QA and AutoPilot uploads are separate, independent actions.
   // The fine-grained token remains private in this userscript's Tampermonkey storage.
   const GITHUB_TOKEN_KEY = 'noypi_qa_github_token';
   const GITHUB_REPO = 'rckyvlnc1996/noypi-automation';
@@ -1000,7 +1000,7 @@
   const uploadReportToGitHub = async () => {
     const payload = { app: APP, version: VERSION, exportedAt: now(), origin: ORIGIN, state };
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const reportPath = 'reports/' + stamp.slice(0, 10) + '/noypi-qa-report-' + stamp + '.json';
+    const reportPath = 'reports/qa/' + stamp.slice(0, 10) + '/noypi-qa-report-' + stamp + '.json';
     const uploaded = await putGitHubJson(payload, reportPath, 'Upload Noypi QA report ' + stamp);
     if (!uploaded) return false;
     state.githubUpload = { status: 'uploaded', path: reportPath, uploadedAt: now() };
@@ -1008,8 +1008,29 @@
     return true;
   };
 
-  // AutoPilot sends a JSON-string CustomEvent so the two userscript sandboxes
-  // can communicate without exposing the GitHub token to the game page.
+  const sendQAReport = async () => {
+    const button = document.getElementById('noypi-qa-send-report');
+    if (button) { button.disabled = true; button.textContent = 'Sending QA report…'; }
+    try {
+      const uploaded = await uploadReportToGitHub();
+      if (!uploaded) {
+        if (button) button.textContent = 'Send QA Report';
+        return false;
+      }
+      if (button) button.textContent = '✓ QA Report Sent';
+      render();
+      return true;
+    } catch (error) {
+      state.githubUpload = { status: 'failed', error: clean(error.message || error), attemptedAt: now() };
+      saveStore();
+      if (button) { button.disabled = false; button.textContent = 'Retry QA Report Upload'; }
+      addFinding('warning', 'QA report upload', clean(error.message || error));
+      render();
+      return false;
+    }
+  };
+
+  // AutoPilot upload requests are handled separately; they never upload or alter the QA report.
   window.addEventListener('noypi:autopilot-upload-request', async event => {
     let request;
     try { request = JSON.parse(String(event.detail || '{}')); } catch (_) { return; }
@@ -1105,18 +1126,7 @@
       await checkLinks();
       state.fullAutoProgress = 'Saving consolidated report'; saveStore(); render();
       makeSnapshot();
-      state.fullAutoProgress = 'Uploading report to GitHub…';
-      saveStore(); render();
-      try {
-        const uploaded = await uploadReportToGitHub();
-        if (uploaded) state.fullAutoProgress = 'Finished — report uploaded to GitHub';
-        else { state.fullAutoProgress = 'Finished — upload skipped; report downloaded'; exportData('json'); }
-      } catch (uploadError) {
-        state.githubUpload = { status: 'failed', error: clean(uploadError.message), attemptedAt: now() };
-        state.fullAutoProgress = 'GitHub upload failed — report downloaded as backup';
-        addFinding('warning', 'GitHub report upload', clean(uploadError.message));
-        exportData('json');
-      }
+      state.fullAutoProgress = 'Finished — QA report saved locally. Send it to GitHub separately when ready.';
       saveStore();
     } catch (err) {
       addFinding('error', 'Auto test', clean(err.message || err));
@@ -1142,6 +1152,10 @@
     if (!running) {
       const controls = el('div','actions');
       controls.append(action(state.lastRun?'Run full test again':'Start automatic test',runAllInOne,'primary'));
+      const sendQA = el('button','',state.githubUpload?.status === 'uploaded' ? 'Send QA Report Again' : 'Send QA Report');
+      sendQA.id = 'noypi-qa-send-report';
+      sendQA.addEventListener('click', sendQAReport);
+      controls.append(sendQA);
       controls.append(action('Full reset',reset,'danger'));
       status.append(controls);
     } else status.append(el('p','warning','Keep this browser tab open. Navigation checks are in progress.'));
@@ -1150,7 +1164,7 @@
       ? (state.githubUpload.status === 'uploaded'
           ? 'GitHub: uploaded · ' + state.githubUpload.path
           : 'GitHub: last upload failed · ' + (state.githubUpload.error || 'unknown error'))
-      : 'GitHub: token will be requested on the first completed test.';
+      : 'QA GitHub upload is manual and independent from AutoPilot.';
     panel.append(el('p','muted', uploadInfo));
 
     const stats=el('div','grid');
