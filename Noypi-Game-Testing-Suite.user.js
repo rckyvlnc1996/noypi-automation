@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.9.2
+// @version      1.9.3
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Full-coverage screen, workflow, career, farming, and read-only system investigation suite.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.9.2';
+  const VERSION = '1.9.3';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -1298,7 +1298,13 @@
       await checkLinks();
       state.fullAutoProgress = 'Saving consolidated report'; saveStore(); render();
       makeSnapshot();
-      state.fullAutoProgress = 'Finished — QA report saved locally. Send it to GitHub separately when ready.';
+      try {
+        exportData('json');
+        state.fullAutoProgress = 'Finished — JSON report download was requested. Send it to GitHub separately when ready.';
+      } catch (downloadError) {
+        state.fullAutoProgress = 'Finished — report is saved locally, but automatic download failed: ' + clean(downloadError.message || downloadError);
+        addFinding('warning','Report export','Automatic JSON download failed; use the saved QA data and review browser download permissions.');
+      }
       saveStore();
     } catch (err) {
       addFinding('error', 'Auto test', clean(err.message || err));
