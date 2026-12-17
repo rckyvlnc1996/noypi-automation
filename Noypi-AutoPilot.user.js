@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi AutoPilot
 // @namespace    noypi-bot
-// @version      9.8.6
+// @version      9.8.7
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @description  Plays Noypi: Buhay at Bayan on its own. Smart, safety-first automation with independent module toggles and presets. Role-model character: no crime, no gambling, no bothering other players - ever.
@@ -12,7 +12,7 @@
 
 
 /*
-  VERSION 9.8.6
+  VERSION 9.8.7
   - Uses QA findings to clarify that the landing-page scanner cannot discover SPA-only panels.
   - Disables automatic page reload by default and migrates older saved settings safely.
   - Stops auto-clicking the game update refresh prompt; the player decides when to refresh.
@@ -32,6 +32,9 @@
   - Adds an immediate exit for government panels exposing election actions.
   - Adds safe incremental scrolling for long and lazily-rendered game lists across panels.
   - Improves worker-card detection across nested/virtualized Workers lists and confirms hires against live game state.
+  - Cycles through nested scroll containers instead of repeatedly selecting only the largest one.
+  - Retries unfinished worker staffing after a short cooldown instead of waiting 30 minutes.
+  - Adds a cautious site-card fallback when the game omits explicit unstaffed wording.
 
   WHAT IT DOES
   The game keeps a priority-sorted "what to do next" list (eat, work shift, attend
@@ -665,8 +668,8 @@
   const panelScrollState = new WeakMap();
   function scanMore(root, label) {
     if (!root || !root.isConnected) return false;
-    const candidates = [root, ...[...root.querySelectorAll('*')].slice(0, 700)];
-    let target = null, bestRange = 0;
+    const candidates = [root, ...[...root.querySelectorAll('*')].slice(0, 1200)];
+    const scrollables = [];
     for (const el of candidates) {
       if (!el || !el.isConnected) continue;
       const range = el.scrollHeight - el.clientHeight;
@@ -675,23 +678,30 @@
       try { style = getComputedStyle(el); } catch (e) { continue; }
       if (!/(auto|scroll|overlay)/.test((style.overflowY || '') + ' ' + (style.overflow || ''))) continue;
       const rect = el.getBoundingClientRect();
-      if (rect.width < 40 || rect.height < 40) continue;
-      if (range > bestRange) { target = el; bestRange = range; }
+      if (rect.width < 40 || rect.height < 40 || rect.bottom < 0 || rect.top > innerHeight) continue;
+      let depth = 0, node = el;
+      while (node && node !== root && depth < 30) { depth++; node = node.parentElement; }
+      scrollables.push({ el, range, depth });
     }
-    if (!target) return false;
-    const maxTop = Math.max(0, target.scrollHeight - target.clientHeight);
-    const before = target.scrollTop;
-    if (before >= maxTop - 8) return false;
-    const step = Math.max(100, Math.floor(target.clientHeight * 0.72));
-    const next = Math.min(maxTop, before + step);
-    try { target.scrollTop = next; } catch (e) { return false; }
-    if (target.scrollTop <= before + 2) return false;
-    const prior = panelScrollState.get(root), now = Date.now();
-    if (!prior || prior.label !== label || now - prior.notedAt > 12000) {
-      note('scanning more ' + label + ' (' + Math.round(target.scrollTop) + '/' + Math.round(maxTop) + ')');
-      panelScrollState.set(root, { label, notedAt: now });
+    // Inner lists first. Once one reaches its end, the next call advances
+    // another nested/outer list; the root page is never scrolled blindly.
+    scrollables.sort((a, b) => b.depth - a.depth || b.range - a.range);
+    for (const item of scrollables) {
+      const target = item.el, maxTop = Math.max(0, target.scrollHeight - target.clientHeight);
+      const before = target.scrollTop;
+      if (before >= maxTop - 8) continue;
+      const step = Math.max(100, Math.floor(target.clientHeight * 0.72));
+      const next = Math.min(maxTop, before + step);
+      try { target.scrollTop = next; } catch (e) { continue; }
+      if (target.scrollTop <= before + 2) continue;
+      const prior = panelScrollState.get(root), now = Date.now();
+      if (!prior || prior.label !== label || now - prior.notedAt > 12000) {
+        note('scanning more ' + label + ' (' + Math.round(target.scrollTop) + '/' + Math.round(maxTop) + ')');
+        panelScrollState.set(root, { label, notedAt: now });
+      }
+      return true;
     }
-    return true;
+    return false;
   }
 
 
@@ -798,9 +808,11 @@
     if (!CFG.toggles.hireWorkers || !window.BuhayUI || Date.now() < nextWorkerCheck) return false;
     const summary = norm($('activity-summary') ? $('activity-summary').textContent : '');
     if (summary && summary !== 'free to explore') return false; // only when idle
-    nextWorkerCheck = Date.now() + 30 * 60000;
-    if (!unmannedSites()) return false;
-    try { window.BuhayUI.open('workers'); note('opening Workers panel to hire staff', true); return true; }
+    if (!unmannedSites()) { nextWorkerCheck = Date.now() + 30 * 60000; return false; }
+    // If the panel cannot staff every site in one pass, retry soon rather
+    // than leaving the remaining fields unattended for half an hour.
+    nextWorkerCheck = Date.now() + 5 * 60000;
+    try { window.BuhayUI.open('workers'); note('opening Workers panel (' + unmannedSites() + ' site(s) need staff)', true); return true; }
     catch (e) { return false; }
   }
   function handleBuhayPanel() {
@@ -829,7 +841,10 @@
         card = card.parentElement;
         if (!card) break;
         const txt = norm(card.textContent);
-        if (/no workers? (?:yet|assigned)|un(?:staffed|manned)|workers? needed|no staff/i.test(txt)) {
+        const explicitNeed = /no workers? (?:yet|assigned)|un(?:staffed|manned)|workers? needed|no staff|without (?:a )?worker|not staffed/i.test(txt);
+        const siteCard = /field|farm|livestock|paddy|beach|plot|rice/i.test(txt);
+        const alreadyStaffed = /already staffed|worker assigned|workers assigned|currently working/i.test(txt);
+        if (explicitNeed || (unmannedSites() > 0 && siteCard && !alreadyStaffed)) {
           needs = true; cardText = txt.slice(0, 180); break;
         }
       }
@@ -846,7 +861,9 @@
     if (scanMore(d, 'Workers')) return true;
     const close = [...d.querySelectorAll('button')].find((b) => /^(close|x|×)$/i.test(b.textContent.trim()));
     if (close) close.click(); else d.close();
-    note('workers panel done');
+    const remaining = unmannedSites();
+    nextWorkerCheck = Date.now() + (remaining ? 5 : 30) * 60000;
+    note(remaining ? ('workers panel paused; ' + remaining + ' site(s) still need staff, retry in 5 min') : 'workers panel done; all sites staffed');
     return true;
   }
 
