@@ -1,0 +1,35 @@
+name: Validate QA Reports
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "reports/**/*.json"
+      - "reports/*.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate report JSON files
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s globstar nullglob
+          files=(reports/**/*.json reports/*.json)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No QA report JSON files found."
+            exit 0
+          fi
+          for file in "${files[@]}"; do
+            echo "Checking $file"
+            jq -e 'type == "object"' "$file" >/dev/null
+          done
+          echo "All QA report files contain valid JSON objects."
