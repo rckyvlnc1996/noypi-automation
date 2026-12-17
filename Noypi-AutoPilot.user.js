@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi AutoPilot
 // @namespace    noypi-bot
-// @version      9.8.9
+// @version      9.9.0
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @description  Plays Noypi: Buhay at Bayan on its own. Smart, safety-first automation with independent module toggles and presets. Role-model character: no crime, no gambling, no bothering other players - ever.
@@ -15,7 +15,7 @@
 
 
 /*
-  VERSION 9.8.9
+  VERSION 9.9.0
   - Uses QA findings to clarify that the landing-page scanner cannot discover SPA-only panels.
   - Disables automatic page reload by default and migrates older saved settings safely.
   - Stops auto-clicking the game update refresh prompt; the player decides when to refresh.
@@ -259,6 +259,9 @@
     CFG.toggles.gamble = false;
     CFG.toggles.lifeChoices = false;
     CFG.toggles.tryAll = false;
+    // Temporary blocker: worker hiring can misidentify staffed plots and loop
+    // in the Workers/farm-manage panels. Keep it OFF even for old configs/presets.
+    CFG.toggles.hireWorkers = false;
   }
 
   function buildAvoid() {
@@ -1758,7 +1761,7 @@
   const MOD_INFO = { fishing: 'Fish at your pinned water spots',
     work: 'Jobs: apply, shifts, Time In/Out, overtime', sideWork: 'All gigs + gig trips', rideApps: 'Grab-style driving',
     paperwork: 'Resume, IDs, NBI, license exam', study: 'School, exams, training, library', farming: 'Plant and harvest rice',
-    livestock: 'Feed animals, eggs, sell stock', hireWorkers: 'Staff farms with NPC workers', banking: 'Open a savings account',
+    livestock: 'Feed animals, eggs, sell stock', hireWorkers: 'TEMPORARILY DISABLED — farm staffing confirmation bug is under investigation', banking: 'Open a savings account',
     eat: 'Eat when energy is low', goodCitizen: 'Voter reg, volunteering, clean-ups, mass', restock: 'Restock market stalls',
     collectRent: 'Collect rent you are owed', business: 'Sell snacks, set up stalls', health: 'Checkups, medicine, hospital',
     lifeChoices: 'DISABLED — life decisions are human-only', schedule: 'Follow the day plan by game hour', businesses: 'Run Karinderya / Piso Net',
