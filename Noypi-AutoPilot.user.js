@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi AutoPilot
 // @namespace    noypi-bot
-// @version      9.8.8
+// @version      9.8.9
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-AutoPilot.user.js
 // @description  Plays Noypi: Buhay at Bayan on its own. Smart, safety-first automation with independent module toggles and presets. Role-model character: no crime, no gambling, no bothering other players - ever.
@@ -437,7 +437,7 @@
     box.innerHTML = '<div style="display:flex;gap:6px;padding:8px;border-bottom:1px solid #3a544a;flex-wrap:wrap">' +
       '<b style="flex:1;align-self:center">Bot report</b>' +
       '<button id="nbr-copy">Copy</button><button id="nbr-save">Download</button>' +
-      '<button id="nbr-send">Send to GitHub</button><span id="nbr-send-status" style="align-self:center;color:#9fd6b8">Ready</span>' +
+      '<button id="nbr-send">Send AutoPilot Report</button><span id="nbr-send-status" style="align-self:center;color:#9fd6b8">Ready</span>' +
       '<button id="nbr-reset">Reset</button><button id="nbr-close">Close</button></div>' +
       '<pre id="nbr-text" style="margin:0;padding:8px;overflow:auto;flex:1;white-space:pre-wrap"></pre>';
     document.body.append(box);
@@ -447,7 +447,7 @@
       const sendButton = $('nbr-send'), status = $('nbr-send-status');
       if (sendButton.disabled) return;
       sendButton.disabled = true;
-      status.textContent = 'Waiting for QA uploader…';
+      status.textContent = 'Sending AutoPilot report only…';
       status.style.color = '#f4d58a';
       const requestId = 'autopilot-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
       let finished = false;
@@ -460,7 +460,7 @@
         if (result.status === 'uploaded') {
           status.textContent = '✓ Sent to GitHub';
           status.style.color = '#9fd6b8';
-          sendButton.textContent = 'Send Again';
+          sendButton.textContent = 'Send AutoPilot Again';
         } else {
           status.textContent = result.error || (result.status === 'cancelled' ? 'Upload cancelled' : 'Upload failed');
           status.style.color = '#ff9b8a';
