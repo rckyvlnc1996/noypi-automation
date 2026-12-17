@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.9.1
+// @version      1.9.2
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Full-coverage screen, workflow, career, farming, and read-only system investigation suite.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.9.1';
+  const VERSION = '1.9.2';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -66,8 +66,15 @@
   if (!state.pages || typeof state.pages !== 'object' || Array.isArray(state.pages)) state.pages = {};
   if (!('activeMeasurement' in state)) state.activeMeasurement = null;
   state.autoExploring = false;
+  // A same-origin route may perform a full document navigation mid-audit.
+  // Recover cleanly on reload instead of leaving the UI stuck on "running".
+  const interruptedFullRun = state.fullAutoRunning === true;
   state.fullAutoRunning = false;
-  state.fullAutoProgress = state.fullAutoProgress || '';
+  if (interruptedFullRun) {
+    state.fullAutoProgress = 'Previous full test was interrupted by a page reload. Saved findings were retained; restart the test to continue.';
+  } else {
+    state.fullAutoProgress = state.fullAutoProgress || '';
+  }
 
   const now = () => new Date().toISOString();
   const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
@@ -1280,6 +1287,11 @@
       await auditClientSource(false);
       state.fullAutoProgress = 'Exploring safe in-app navigation'; saveStore(); render();
       await autoExploreNavigation(false);
+      // Navigation may lazy-load additional game bundles. Refresh runtime discovery
+      // and audit newly exposed same-origin modules before drawing career conclusions.
+      state.fullAutoProgress = 'Rechecking game modules loaded during navigation'; saveStore(); render();
+      runtimeDiscoveryCache = null;
+      await auditClientSource(false);
       state.fullAutoProgress = 'Auditing careers and income evidence'; saveStore(); render();
       careerAudit(); economyAudit();
       state.fullAutoProgress = 'Checking discovered links'; saveStore(); render();
