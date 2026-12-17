@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.9.0
+// @version      1.9.1
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Full-coverage screen, workflow, career, farming, and read-only system investigation suite.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.9.0';
+  const VERSION = '1.9.1';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -782,7 +782,7 @@
     typeof el.className==='string'?el.className:''
   ].filter(Boolean).join(' ');
   const getNavControls = () => {
-    const selector = 'button,a,[role="button"],[role="tab"],[role="menuitem"],[role="navigation"] a,[onclick],[tabindex]:not([tabindex="-1"]),[data-action],[data-tab],[data-page],[data-route],[aria-controls],[aria-current],[data-bs-toggle],summary,input[type="button"],input[type="reset"]';
+    const selector = 'button,a,[role="button"],[role="tab"],[role="menuitem"],[onclick],[tabindex]:not([tabindex="-1"]),[data-action],[data-tab],[data-page],[data-route],[aria-controls],[aria-current],[data-bs-toggle],summary,input[type="button"],input[type="reset"]';
     return [...document.querySelectorAll(selector)]
       .filter(el => visible(el) && !el.disabled && el.getAttribute('aria-disabled')!=='true')
       .filter(el => !el.closest('#noypi-qa-panel') && !el.closest('#noypi-qa-launch') && !el.closest('#noypi-bot'))
@@ -793,8 +793,13 @@
         const navSemantic=!!(el.closest('nav,[role="navigation"]') || /^(tab|menuitem)$/.test(role) ||
           ['data-tab','data-page','data-route','aria-controls','aria-current','data-bs-toggle'].some(a=>el.hasAttribute(a)));
         const handlerHint=!!(el.getAttribute('onclick') || el.onclick || /nav|tab|route|page|menu|open|show/i.test(combined));
-        return {el,label:label||'[icon/unnamed navigation control]',meta,tag,href,navSemantic,handlerHint,
-          safe:!DANGEROUS.test(combined) && (NAV_ALLOW.test(label) || NAV_HINT.test(combined) || navSemantic || (handlerHint && NAV_HINT.test(combined)))};
+        // Generic action labels are not safe navigation evidence by themselves.
+        // In particular, "Work" may start a paid/game activity rather than open a menu.
+        const ambiguousAction=/^(work|start|play|continue|enter|go|open|manage|select|confirm)$/i.test(label);
+        const hasRoute=tag==='a' && !!href;
+        const safe=!DANGEROUS.test(combined) &&
+          (navSemantic || hasRoute || (!ambiguousAction && (NAV_ALLOW.test(label) || NAV_HINT.test(combined) || (handlerHint && NAV_HINT.test(combined)))));
+        return {el,label:label||'[icon/unnamed navigation control]',meta,tag,href,navSemantic,handlerHint,safe};
       })
       .filter(x=>x.safe)
       .filter(x=>!x.href || x.href===location.href || new URL(x.href).origin===ORIGIN);
@@ -815,6 +820,22 @@
     (p.bodyText||'').slice(0,12000),(p.buttons||[]).join('|'),
     JSON.stringify(p.active||[]),(p.links||[]).join('|')].join('::');
   const sleep = ms => new Promise(r=>setTimeout(r,ms));
+  // SPA views can render asynchronously. Wait for a changed fingerprint to settle
+  // across consecutive samples instead of relying on one fixed delay.
+  const waitForViewChange = async (beforeKey, maxWait = 2800) => {
+    const started=Date.now();
+    let lastChangedKey='', stableChangedSamples=0, latest=null;
+    while(Date.now()-started<maxWait) {
+      await sleep(220);
+      latest=pageFingerprint();
+      const key=fingerprintKey(latest);
+      if(key===beforeKey) { lastChangedKey=''; stableChangedSamples=0; continue; }
+      if(key===lastChangedKey) stableChangedSamples++;
+      else { lastChangedKey=key; stableChangedSamples=1; }
+      if(stableChangedSamples>=2) return latest;
+    }
+    return latest || pageFingerprint();
+  };
   const autoExploreNavigation = async (askConfirmation = true) => {
     if(state.autoExploring) return;
     if(askConfirmation && !confirm('Start safe navigation exploration? It will click only navigation-like controls and re-discover them after every view change. It will NOT perform transactions or game actions. Keep this tab open.')) return;
@@ -841,8 +862,7 @@
         try {
           // Native click is limited to visible, semantically navigation-like controls.
           next.el.click();
-          await sleep(850);
-          const after=pageFingerprint();
+          const after=await waitForViewChange(viewKey);
           const changed=fingerprintKey(before)!==fingerprintKey(after);
           if(changed) {
             await sleep(250);
