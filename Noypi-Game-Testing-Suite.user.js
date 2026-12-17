@@ -1,0 +1,545 @@
+// ==UserScript==
+// @name         Noypi Game Testing Suite
+// @namespace    https://noypi.pedronank.workers.dev/
+// @version      1.4.2
+// @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
+// @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
+// @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
+// @match        https://noypi.pedronank.workers.dev/*
+// @match        http://noypi.pedronank.workers.dev/*
+// @run-at       document-start
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_download
+// @grant        GM_xmlhttpRequest
+// @connect      noypi.pedronank.workers.dev
+// ==/UserScript==
+
+(() => {
+  'use strict';
+
+  const APP = 'Noypi Game Testing Suite';
+  const VERSION = '1.4.2';
+  const STORE = 'noypi_qa_suite_v1';
+  const ORIGIN = location.origin;
+  const MAX_PAGES = 40;
+  const MAX_LINK_CHECKS = 100;
+  const KEYWORDS = {
+    careers: ['career','job','work','employment','profession','occupation','police','military','firefighter','teacher','doctor','nurse','salary','promotion','rank','application'],
+    business: ['business','shop','store','company','entrepreneur','investment','profit','income','market'],
+    activities: ['activity','mission','quest','task','event','training','school','education','skill'],
+    economy: ['money','cash','peso','wallet','bank','salary','pay','reward','price','cost','expense','profit','revenue','fee','tax','rent','maintenance','interest','investment','capital','buy','sell','market']
+  };
+
+  const state = {
+    startedAt: new Date().toISOString(),
+    pages: {}, links: [], findings: [], errors: [], snapshots: [],
+    running: false, autoExploring: false, exploreLog: [], visited: [], queue: [], lastRun: null, economics: [], economicTests: [], counters: { scans: 0, passed: 0, warnings: 0, failed: 0 }
+  };
+
+  const readStore = () => {
+    try {
+      const raw = typeof GM_getValue === 'function' ? GM_getValue(STORE, null) : localStorage.getItem(STORE);
+      return raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null;
+    } catch (_) { return null; }
+  };
+  const saveStore = () => {
+    try {
+      const data = JSON.stringify(state);
+      if (typeof GM_setValue === 'function') GM_setValue(STORE, data);
+      else localStorage.setItem(STORE, data);
+    } catch (e) { console.warn('[Noypi QA] Save failed', e); }
+  };
+  const prior = readStore();
+  if (prior && typeof prior === 'object') Object.assign(state, prior, { running: false });
+  if (!Array.isArray(state.economics)) state.economics = [];
+  if (!Array.isArray(state.economicTests)) state.economicTests = [];
+  if (!Array.isArray(state.exploreLog)) state.exploreLog = [];
+  state.autoExploring = false;
+  state.fullAutoRunning = false;
+  state.fullAutoProgress = state.fullAutoProgress || '';
+
+  const now = () => new Date().toISOString();
+  const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
+  const unique = arr => [...new Set(arr)];
+  const safeUrl = raw => {
+    try {
+      const u = new URL(raw, location.href);
+      if (!['http:', 'https:'].includes(u.protocol) || u.origin !== ORIGIN) return null;
+      u.hash = '';
+      return u.href;
+    } catch (_) { return null; }
+  };
+  const addFinding = (severity, category, message, url = location.href, detail = '') => {
+    const item = { id: 'F' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), time: now(), severity, category, message, url, detail };
+    state.findings.unshift(item);
+    if (severity === 'error') state.counters.failed++;
+    else if (severity === 'warning') state.counters.warnings++;
+    else state.counters.passed++;
+    saveStore(); render();
+    return item;
+  };
+
+  // Capture runtime errors without interrupting the game.
+  window.addEventListener('error', e => {
+    const item = { time: now(), type: 'runtime', message: clean(e.message || 'Resource/runtime error'), source: e.filename || location.href, line: e.lineno || 0 };
+    state.errors.unshift(item); addFinding('error', 'JavaScript error', item.message, item.source, 'Line: ' + item.line);
+  }, true);
+  window.addEventListener('unhandledrejection', e => {
+    const msg = clean(e.reason && (e.reason.message || e.reason) || 'Unhandled promise rejection');
+    state.errors.unshift({ time: now(), type: 'promise', message: msg, source: location.href });
+    addFinding('error', 'Unhandled promise', msg);
+  });
+  const originalConsoleError = console.error.bind(console);
+  console.error = (...args) => {
+    try {
+      const msg = clean(args.map(x => x && x.message ? x.message : String(x)).join(' '));
+      state.errors.unshift({ time: now(), type: 'console', message: msg, source: location.href });
+      if (state.errors.length > 200) state.errors.length = 200;
+      saveStore();
+    } catch (_) {}
+    originalConsoleError(...args);
+  };
+
+  const textOf = el => clean(el && (el.innerText || el.textContent));
+  const visible = el => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
+  // Read-only economy extraction. Values are evidence candidates, never assumed game rules.
+  const MONEY_RE = /(?:₱|PHP\s*|P\s*)(\d[\d,]*(?:\.\d{1,2})?)/gi;
+  const extractEconomyCandidates = (bodyText, url) => {
+    const rows = [];
+    const lines = String(bodyText || '').split(/\n+/).map(clean).filter(Boolean);
+    const classify = line => {
+      const t = line.toLowerCase();
+      if (/salary|wage|payday|income|earn|reward|prize|sell|revenue|profit|commission/.test(t)) return 'income';
+      if (/cost|price|buy|purchase|fee|tax|rent|maintenance|repair|expense|deposit|invest|capital|withdraw|upgrade/.test(t)) return 'cost';
+      if (/balance|wallet|cash|money|bank|₱|php/.test(t)) return 'balance_or_amount';
+      return 'uncategorized';
+    };
+    for (const line of lines) {
+      const matches = [...line.matchAll(MONEY_RE)];
+      if (!matches.length) continue;
+      const type = classify(line);
+      for (const m of matches.slice(0, 4)) {
+        const amount = Number(String(m[1]).replace(/,/g, ''));
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 1e12) continue;
+        rows.push({ page: url, line: line.slice(0, 240), amount, currency: 'PHP (inferred from symbol/label)', type, confidence: type === 'income' || type === 'cost' ? 'keyword-context' : 'amount-only' });
+      }
+    }
+    return rows;
+  };
+
+  const getPageData = () => {
+    const title = clean(document.title);
+    const headings = [...document.querySelectorAll('h1,h2,h3,h4,[role="heading"]')].filter(visible).map(textOf).filter(Boolean);
+    const buttons = [...document.querySelectorAll('button,[role="button"],input[type="button"],input[type="submit"]')].filter(visible).map(el => ({
+      text: textOf(el) || el.value || el.getAttribute('aria-label') || '',
+      disabled: !!el.disabled,
+      type: el.getAttribute('type') || '',
+      tag: el.tagName.toLowerCase()
+    }));
+    const links = [...document.querySelectorAll('a[href]')].filter(visible).map(a => ({
+      text: textOf(a) || a.getAttribute('aria-label') || '',
+      href: safeUrl(a.href),
+      target: a.target || ''
+    })).filter(x => x.href);
+    const inputs = [...document.querySelectorAll('input,select,textarea')].filter(visible).map(el => ({
+      type: el.type || el.tagName.toLowerCase(),
+      name: el.name || '',
+      label: clean(el.labels && [...el.labels].map(textOf).join(' ')) || el.getAttribute('aria-label') || '',
+      placeholder: el.placeholder || '',
+      required: !!el.required,
+      disabled: !!el.disabled
+    }));
+    const bodyText = clean(document.body ? document.body.innerText : '').slice(0, 30000);
+    const lower = bodyText.toLowerCase();
+    const categories = {};
+    for (const [group, words] of Object.entries(KEYWORDS)) {
+      categories[group] = words.filter(w => lower.includes(w));
+    }
+    const brokenImages = [...document.images].filter(img => img.complete && img.naturalWidth === 0).map(img => img.src).slice(0,30);
+    const emptyButtons = buttons.filter(b => !clean(b.text));
+    const duplicateLinks = links.filter((x,i,a) => a.findIndex(y => y.href === x.href) !== i);
+    return {
+      url: location.href, title, scannedAt: now(), headings: unique(headings), buttons,
+      links: unique(links.map(x => JSON.stringify(x))).map(x => JSON.parse(x)),
+      inputs, bodyText, categories, brokenImages, emptyButtons, duplicateLinkCount: duplicateLinks.length,
+      documentReady: document.readyState, viewport: { width: innerWidth, height: innerHeight },
+      economyCandidates: extractEconomyCandidates(bodyText, location.href),
+      appMeta: { description: document.querySelector('meta[name="description"]')?.content || '', lang: document.documentElement.lang || '' }
+    };
+  };
+
+  const scanCurrentPage = () => {
+    const data = getPageData();
+    state.pages[data.url] = data;
+    state.counters.scans++;
+    state.lastRun = now();
+    addFinding('pass', 'Page scan', `Scanned "${data.title || data.url}"`, data.url,
+      `${data.headings.length} headings, ${data.links.length} links, ${data.buttons.length} buttons, ${data.inputs.length} inputs.`);
+    if (!data.title) addFinding('warning', 'Accessibility/metadata', 'Page has no document title.');
+    if (!data.headings.length) addFinding('warning', 'Content structure', 'No visible headings found.');
+    if (data.emptyButtons.length) addFinding('warning', 'Usability', `${data.emptyButtons.length} visible button(s) have no accessible text.`);
+    if (data.brokenImages.length) addFinding('warning', 'Assets', `${data.brokenImages.length} image(s) appear broken.`, data.url, data.brokenImages.join('\n'));
+    if (data.inputs.some(x => x.type === 'password') && !location.protocol.startsWith('https')) addFinding('error', 'Security', 'Password field detected on a non-HTTPS page.');
+    saveStore(); render();
+    return data;
+  };
+
+  const getCandidates = () => {
+    const found = [];
+    for (const page of Object.values(state.pages)) {
+      for (const l of page.links || []) if (l.href && !state.visited.includes(l.href)) found.push(l.href);
+    }
+    return unique(found).slice(0, MAX_PAGES);
+  };
+
+  const crawlPages = async () => {
+    if (state.running) return;
+    state.running = true; state.queue = getCandidates(); state.visited = unique([...state.visited, location.href]);
+    render();
+    let opened = 0;
+    addFinding('pass', 'Exploration', 'Exploration queue started. Open each discovered page in this tab to inspect it; this tool will not silently navigate away from the game.');
+    while (state.queue.length && opened < MAX_PAGES) {
+      const url = state.queue.shift();
+      if (!url || state.visited.includes(url)) continue;
+      state.visited.push(url); opened++;
+      state.links.push({ url, discoveredAt: now(), status: 'discovered', note: 'Open URL to scan; cross-page fetching may be blocked by app routing or browser security.' });
+    }
+    state.running = false;
+    saveStore(); render();
+    addFinding('warning', 'Exploration', `${opened} page/link candidate(s) queued. Use Open next to visit and scan one at a time.`, location.href, 'Automatic navigation is intentionally avoided to protect unsaved game progress.');
+  };
+
+  const checkLinks = async () => {
+    const urls = unique(Object.values(state.pages).flatMap(p => (p.links || []).map(l => l.href).filter(Boolean))).slice(0, MAX_LINK_CHECKS);
+    if (!urls.length) return addFinding('warning', 'Link check', 'No same-site links found. Scan a page first.');
+    let done = 0;
+    for (const url of urls) {
+      try {
+        const response = await fetch(url, { method: 'HEAD', credentials: 'same-origin', redirect: 'follow' });
+        const status = response.status;
+        state.links.push({ url, checkedAt: now(), status: status >= 400 ? 'failed' : 'ok', httpStatus: status });
+        if (status >= 400) addFinding('error', 'Broken link', `Link returned HTTP ${status}`, url);
+        else addFinding('pass', 'Link check', `Link responded HTTP ${status}`, url);
+      } catch (e) {
+        state.links.push({ url, checkedAt: now(), status: 'blocked/unknown', note: clean(e.message) });
+        addFinding('warning', 'Link check', 'Could not verify link (possibly blocked by browser/CORS/server).', url, clean(e.message));
+      }
+      done++;
+      if (done % 5 === 0) { saveStore(); render(); }
+      await new Promise(r => setTimeout(r, 180));
+    }
+    saveStore(); render();
+  };
+
+
+  // Read-only same-origin page crawler. Uses GET only, parses returned HTML without
+  // executing its scripts, and never submits forms or clicks transaction controls.
+  const autoOpenDiscoveredPages = async () => {
+    const blocked = /(logout|signout|delete|remove|purchase|checkout|payment|transfer|withdraw|deposit|claim|collect|apply|submit|buy|sell|upgrade|repair|invest|donate|send|build|craft|consume|attack|fight|work-now|clock-in|clock-out)/i;
+    const seen = new Set([location.href]);
+    const queue = [];
+    const addUrls = (links) => {
+      for (const link of links || []) {
+        try {
+          const u = new URL(typeof link === 'string' ? link : link.href, location.href);
+          u.hash = '';
+          if (u.origin !== ORIGIN || blocked.test(u.pathname) || blocked.test(u.search) || seen.has(u.href)) continue;
+          seen.add(u.href); queue.push(u.href);
+        } catch (_) {}
+      }
+    };
+    addUrls(getPageData().links);
+    for (const page of Object.values(state.pages)) addUrls(page.links);
+    let inspected = 0;
+    while (queue.length && inspected < MAX_PAGES) {
+      const url = queue.shift();
+      try {
+        const response = await fetch(url, { method: 'GET', credentials: 'same-origin', redirect: 'follow', headers: { 'Accept': 'text/html' } });
+        const type = response.headers.get('content-type') || '';
+        if (!response.ok || !type.includes('text/html')) {
+          state.links.push({ url, checkedAt: now(), status: response.ok ? 'non-html-skipped' : 'failed', httpStatus: response.status });
+          continue;
+        }
+        const html = await response.text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const bodyText = clean(doc.body?.innerText || doc.body?.textContent || '').slice(0, 30000);
+        const headings = [...doc.querySelectorAll('h1,h2,h3,h4,[role="heading"]')].map(textOf).filter(Boolean);
+        const links = [...doc.querySelectorAll('a[href]')].map(a => ({ text: clean(a.textContent || a.getAttribute('aria-label') || ''), href: safeUrl(new URL(a.getAttribute('href'), url).href), target: a.target || '' })).filter(x => x.href);
+        const buttons = [...doc.querySelectorAll('button,[role="button"],input[type="button"],input[type="submit"]')].map(b => ({ text: clean(b.textContent || b.value || b.getAttribute('aria-label') || ''), disabled: !!b.disabled, type: b.getAttribute('type') || '', tag: b.tagName.toLowerCase() }));
+        const inputs = [...doc.querySelectorAll('input,select,textarea')].map(el => ({ type: el.type || el.tagName.toLowerCase(), name: el.name || '', label: el.getAttribute('aria-label') || '', placeholder: el.getAttribute('placeholder') || '', required: !!el.required, disabled: !!el.disabled }));
+        const data = { url: response.url || url, title: clean(doc.title), scannedAt: now(), headings: unique(headings), buttons, links: unique(links.map(x => JSON.stringify(x))).map(x => JSON.parse(x)), inputs, bodyText, categories: {}, brokenImages: [], emptyButtons: buttons.filter(b => !clean(b.text)), duplicateLinkCount: 0, documentReady: 'fetched-html-not-executed', viewport: null, economyCandidates: extractEconomyCandidates(bodyText, url), appMeta: { description: doc.querySelector('meta[name="description"]')?.content || '', lang: doc.documentElement.lang || '' }, crawlMethod: 'same-origin GET; scripts not executed' };
+        for (const [group, words] of Object.entries(KEYWORDS)) data.categories[group] = words.filter(w => bodyText.toLowerCase().includes(w));
+        state.pages[data.url + '#fetched'] = data;
+        state.counters.scans++; inspected++;
+        state.links.push({ url, checkedAt: now(), status: 'fetched-read-only', httpStatus: response.status });
+        state.exploreLog.unshift({ time: now(), label: 'Fetched page', tag: 'a', href: url, changed: true, from: location.href, to: data.title || url, headings: data.headings.slice(0, 20), evidence: data.economyCandidates.slice(0, 30), note: 'Same-origin HTML fetched and parsed without executing page scripts.' });
+        addUrls(data.links);
+        if (state.exploreLog.length > 500) state.exploreLog.length = 500;
+      } catch (e) {
+        state.links.push({ url, checkedAt: now(), status: 'blocked/unknown', note: clean(e.message) });
+      }
+      if (inspected % 4 === 0) { saveStore(); render(); }
+      await sleep(150);
+    }
+    addFinding('pass', 'Automatic page discovery', `Read-only page crawl finished: ${inspected} same-site HTML page(s) fetched.`, location.href, 'Only GET requests were used. HTML scripts were not executed; single-page app content may require in-app navigation to reveal.');
+    saveStore(); render();
+  };
+
+  // Systematic, conservative SPA navigation explorer. Only clicks navigation-like
+  // controls; anything that could spend, transfer, apply, purchase, or alter inventory is excluded.
+  const NAV_ALLOW = /^(home|map|people|mine|chat|me|profile|explore|menu|dashboard|jobs?|work|career|business|market|property|properties|bank|banking|activities|activity|education|school|training|politics|government|community|inventory|assets|finance|wallet|hospital|health|police|military|fire|settings)$/i;
+  const NAV_HINT = /(home|map|people|mine|chat|profile|explore|dashboard|career|job|work|business|market|property|bank|activit|education|school|training|politic|government|community|inventory|asset|finance|wallet|hospital|police|military|fire)/i;
+  const DANGEROUS = /(buy|purchase|sell|apply|submit|confirm|transfer|withdraw|deposit|pay|upgrade|repair|claim|collect|start|hire|invest|donate|delete|remove|send|build|craft|consume|use item|travel|attack|fight|work now|clock in|clock out)/i;
+  const controlLabel = el => clean(textOf(el) || el.getAttribute('aria-label') || el.getAttribute('title') || el.value || '');
+  const getNavControls = () => [...document.querySelectorAll('button,[role="button"],a,[role="tab"]')]
+    .filter(el => visible(el) && !el.disabled && !el.closest('#noypi-qa-panel') && !el.closest('#noypi-qa-launch'))
+    .map(el => ({el,label:controlLabel(el),tag:el.tagName.toLowerCase(),href:el.tagName==='A'?safeUrl(el.href):null}))
+    .filter(x => x.label && !DANGEROUS.test(x.label) && (NAV_ALLOW.test(x.label) || NAV_HINT.test(x.label)))
+    .filter(x => !x.href || x.href === location.href || new URL(x.href).origin === ORIGIN);
+  const pageFingerprint = () => {
+    const d=getPageData();
+    return {url:d.url,title:d.title,headings:d.headings,bodyText:d.bodyText.slice(0,12000),buttons:d.buttons.map(b=>b.text).filter(Boolean),links:d.links.map(l=>l.href)};
+  };
+  const sleep = ms => new Promise(r=>setTimeout(r,ms));
+  const autoExploreNavigation = async (askConfirmation = true) => {
+    if(state.autoExploring) return;
+    if(askConfirmation && !confirm('Start safe navigation exploration? It will click only navigation-like tabs/sections. It will NOT buy, sell, apply, submit, transfer, upgrade, claim, or spend. Keep this tab open.')) return;
+    state.autoExploring=true; saveStore(); render();
+    const seen=new Set(); let inspected=0;
+    try {
+      // Re-discover controls after each click because many games use single-page navigation.
+      for(let pass=0;pass<3 && state.autoExploring;pass++) {
+        const controls=getNavControls();
+        for(const item of controls) {
+          if(!state.autoExploring) break;
+          const key=(item.label.toLowerCase()+'|'+(item.href||'')+'|'+pass);
+          if(seen.has(key)) continue; seen.add(key);
+          const before=pageFingerprint();
+          try {
+            item.el.click(); await sleep(1100);
+            const after=pageFingerprint();
+            const changed=JSON.stringify(before)!==JSON.stringify(after);
+            if(changed) {
+              const data=getPageData(); state.pages[data.url+'#nav-'+encodeURIComponent(item.label)+'-'+inspected]=data;
+              state.counters.scans++; state.lastRun=now(); inspected++;
+            }
+            state.exploreLog.unshift({time:now(),label:item.label,tag:item.tag,href:item.href||'',changed,from:before.title,to:after.title,headings:after.headings.slice(0,20),evidence:extractEconomyCandidates(after.bodyText,after.url).slice(0,30),note:changed?'Navigation changed visible game content':'No visible content change detected'});
+            if(state.exploreLog.length>500) state.exploreLog.length=500;
+            saveStore(); render();
+            await sleep(250);
+          } catch(err) { state.exploreLog.unshift({time:now(),label:item.label,changed:false,error:clean(err.message)}); }
+        }
+      }
+      addFinding('pass','Systematic exploration',`Safe navigation exploration finished: ${inspected} changed view(s) captured.`,location.href,'This is limited to visible navigation-like controls; it does not prove every hidden/locked game feature was found.');
+    } finally { state.autoExploring=false; saveStore(); render(); }
+  };
+  const stopAutoExplore = () => { state.autoExploring=false; addFinding('warning','Systematic exploration','Stop requested. Current navigation check will finish before stopping.'); saveStore(); render(); };
+
+  const careerAudit = () => {
+    const pages = Object.values(state.pages);
+    if (!pages.length) return addFinding('warning', 'Career audit', 'Scan game pages before running a career audit.');
+    const all = pages.map(p => `${p.title}\n${(p.headings||[]).join('\n')}\n${p.bodyText||''}`).join('\n').toLowerCase();
+    const terms = KEYWORDS.careers;
+    const found = terms.filter(t => all.includes(t));
+    const checks = [
+      ['Job/career information', ['job','career','work','employment','profession']],
+      ['Salary/pay information', ['salary','pay','wage','income']],
+      ['Entry requirements', ['requirement','qualification','education','level','license']],
+      ['Promotion/rank progression', ['promotion','rank','level up','promote']],
+      ['Application flow', ['apply','application','interview','hire']],
+      ['Work schedule or energy cost', ['schedule','shift','energy','hours','cooldown']]
+    ];
+    const report = checks.map(([label, words]) => ({ area: label, evidence: words.filter(w => all.includes(w)), status: words.some(w => all.includes(w)) ? 'evidence found' : 'not found in scanned pages' }));
+    addFinding('pass', 'Career audit', `Career-related terms found: ${found.join(', ') || 'none'}`, location.href, JSON.stringify(report, null, 2));
+    return report;
+  };
+
+  const economyAudit = () => {
+    const pages = Object.values(state.pages);
+    if (!pages.length) return addFinding('warning', 'Economy audit', 'Scan game pages first. Open money, shop, work, business, property, banking, and activity screens, then scan each page.');
+    const candidates = pages.flatMap(p => (p.economyCandidates && p.economyCandidates.length) ? p.economyCandidates : extractEconomyCandidates(p.bodyText || '', p.url));
+    const deduped = [];
+    const seen = new Set();
+    for (const c of candidates) { const k = [c.page,c.line,c.amount,c.type].join('|'); if (!seen.has(k)) { seen.add(k); deduped.push(c); } }
+    state.economics = deduped.slice(-1000);
+    const income = deduped.filter(x => x.type === 'income');
+    const costs = deduped.filter(x => x.type === 'cost');
+    const balances = deduped.filter(x => x.type === 'balance_or_amount');
+    const byLine = new Map();
+    for (const x of deduped) { const k = x.page + '|' + x.line; if (!byLine.has(k)) byLine.set(k,x); }
+    const ranked = [...byLine.values()].map(x => ({...x, decision: x.type === 'income' ? 'Potential earning source — verify repeatability and time/energy cost' : x.type === 'cost' ? 'Potential expense/investment — verify necessity and recurring costs' : 'Unclassified — needs manual review'}));
+    const report = {
+      scannedPages: pages.length, amountMentions: deduped.length,
+      incomeMentions: income.length, costMentions: costs.length, balanceOrOtherMentions: balances.length,
+      incomeAmounts: income.map(x=>x.amount), costAmounts: costs.map(x=>x.amount),
+      comparisonStatus: income.length && costs.length ? 'Income and cost evidence both found; pairings/periods are not yet known.' : 'Insufficient matched income-and-cost evidence for ROI or profit calculations.',
+      candidates: ranked.slice(0,250)
+    };
+    const summary = `Economy audit: ${pages.length} scanned page(s), ${income.length} possible income mention(s), ${costs.length} possible cost mention(s), ${balances.length} other/balance mention(s). No ROI is calculated unless matching amounts, time periods, and action costs are verified.`;
+    addFinding(deduped.length ? 'pass' : 'warning', 'Economy audit', summary, location.href, JSON.stringify(report, null, 2));
+    saveStore(); render();
+    return report;
+  };
+
+  const addEconomicTest = (activity, income, cost, minutes, energy, notes) => {
+    const name = clean(activity);
+    const gross = Number(income), expense = Number(cost), mins = Number(minutes), energyUsed = Number(energy || 0);
+    if (!name || ![gross, expense, mins, energyUsed].every(Number.isFinite) || gross < 0 || expense < 0 || mins <= 0 || energyUsed < 0) {
+      addFinding('warning', 'Economic test', 'Enter an activity, non-negative income/cost/energy, and time greater than zero.');
+      return;
+    }
+    const net = gross - expense;
+    const test = { id:'E'+Date.now().toString(36), time:now(), activity:name, grossIncome:gross, totalCost:expense, netProfit:net, minutes:mins, energy:energyUsed, profitPerHour:net/(mins/60), roiPercent:expense > 0 ? (net/expense)*100 : null, notes:clean(notes), source:'manual measured test' };
+    state.economicTests.unshift(test);
+    if (state.economicTests.length > 500) state.economicTests.length = 500;
+    saveStore(); render();
+    addFinding('pass', 'Economic test', `${name}: net ${net >= 0 ? 'profit' : 'loss'} ₱${Math.abs(net).toLocaleString('en-PH')}; estimated ₱${test.profitPerHour.toLocaleString('en-PH',{maximumFractionDigits:2})}/hour.`, location.href, JSON.stringify(test,null,2));
+  };
+
+  const economicRanking = () => [...(state.economicTests||[])].sort((a,b)=>b.profitPerHour-a.profitPerHour);
+
+  const makeSnapshot = () => {
+    const snapshot = { time: now(), pages: Object.fromEntries(Object.entries(state.pages).map(([url,p]) => [url, {
+      title:p.title, headings:p.headings, buttons:p.buttons.map(b=>b.text), links:p.links.map(l=>l.href), categories:p.categories
+    }])) };
+    const previous = state.snapshots[state.snapshots.length - 1];
+    let diff = { addedPages: [], removedPages: [], changedPages: [] };
+    if (previous) {
+      const oldUrls = Object.keys(previous.pages), newUrls = Object.keys(snapshot.pages);
+      diff.addedPages = newUrls.filter(u=>!oldUrls.includes(u));
+      diff.removedPages = oldUrls.filter(u=>!newUrls.includes(u));
+      diff.changedPages = newUrls.filter(u=>oldUrls.includes(u) && JSON.stringify(previous.pages[u]) !== JSON.stringify(snapshot.pages[u]));
+    }
+    snapshot.diff = diff; state.snapshots.push(snapshot); if (state.snapshots.length > 30) state.snapshots.shift();
+    addFinding('pass', 'Regression snapshot', `Snapshot saved. Added: ${diff.addedPages.length}, removed: ${diff.removedPages.length}, changed: ${diff.changedPages.length}.`);
+    saveStore(); return snapshot;
+  };
+
+  const exportData = (format='json') => {
+    const payload = { app: APP, version: VERSION, exportedAt: now(), origin: ORIGIN, state };
+    let content, mime, ext;
+    if (format === 'csv') {
+      const rows = [['section','time','severity','category','message','url','detail','amount','type','confidence'], ...state.findings.map(f=>['finding',f.time,f.severity,f.category,f.message,f.url,f.detail,'','','']), ...(state.economics||[]).map(e=>['economy','', '', 'Economic candidate', e.line, e.page, e.decision, e.amount, e.type, e.confidence]), ...(state.exploreLog||[]).map(e=>['navigation',e.time,'','Navigation exploration',e.label,e.href,e.note||e.error||'', '', '',e.changed?'changed':'no-change']), ...(state.economicTests||[]).map(e=>['measured-test',e.time,'','Economic experiment',e.activity,e.source,e.notes,`income=${e.grossIncome};cost=${e.totalCost};net=${e.netProfit};minutes=${e.minutes};energy=${e.energy};profitPerHour=${e.profitPerHour};ROI=${e.roiPercent ?? 'n/a'}`,'measured','manual'])];
+      content = rows.map(r=>r.map(v=>'"'+String(v ?? '').replace(/"/g,'""')+'"').join(',')).join('\r\n');
+      mime = 'text/csv'; ext = 'csv';
+    } else { content = JSON.stringify(payload, null, 2); mime = 'application/json'; ext = 'json'; }
+    const blob = new Blob([content], {type:mime});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = `noypi-qa-report-${new Date().toISOString().replace(/[:.]/g,'-')}.${ext}`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url), 3000);
+  };
+
+  const reset = () => {
+    if (!confirm('Clear all Noypi QA history on this browser? This does not change your game account.')) return;
+    for (const k of Object.keys(state)) delete state[k];
+    Object.assign(state, { startedAt:now(), pages:{}, links:[], findings:[], errors:[], snapshots:[], exploreLog:[], economics:[], economicTests:[], running:false, autoExploring:false, visited:[], queue:[], lastRun:null, counters:{scans:0,passed:0,warnings:0,failed:0} });
+    saveStore(); render();
+  };
+
+  const style = document.createElement('style');
+  style.textContent = `
+  #noypi-qa-launch{position:fixed;z-index:2147483646;right:10px;bottom:14px;background:#172554;color:#fff;border:0;border-radius:24px;padding:12px 16px;font:600 14px system-ui;box-shadow:0 3px 14px #0005}
+  #noypi-qa-panel{position:fixed;z-index:2147483647;inset:0;background:#0b1220;color:#e5e7eb;font:14px system-ui;display:none;overflow:auto;padding:12px;box-sizing:border-box}
+  #noypi-qa-panel *{box-sizing:border-box} #noypi-qa-panel .top{display:flex;align-items:center;gap:8px;position:sticky;top:-12px;background:#0b1220;padding:10px 0;z-index:2}
+  #noypi-qa-panel h2{font-size:18px;margin:4px 0} #noypi-qa-panel h3{font-size:15px;margin:14px 0 8px}
+  #noypi-qa-panel button{border:1px solid #475569;background:#1e293b;color:#f8fafc;border-radius:9px;padding:10px 12px;font:600 13px system-ui}
+  #noypi-qa-panel button.primary{background:#1d4ed8;border-color:#2563eb} #noypi-qa-panel button.danger{background:#7f1d1d}
+  #noypi-qa-panel .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #noypi-qa-panel .stat,#noypi-qa-panel .card{background:#111c30;border:1px solid #26364f;border-radius:12px;padding:11px;margin:7px 0}
+  #noypi-qa-panel .stat b{font-size:22px;display:block} #noypi-qa-panel .muted{color:#9ca3af;font-size:12px}
+  #noypi-qa-panel .actions{display:flex;flex-wrap:wrap;gap:7px} #noypi-qa-panel .item{border-top:1px solid #26364f;padding:9px 0;overflow-wrap:anywhere}
+  #noypi-qa-panel .pass{color:#86efac} #noypi-qa-panel .warning{color:#fcd34d} #noypi-qa-panel .error{color:#fca5a5}
+  #noypi-qa-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:#cbd5e1} #noypi-qa-panel input{max-width:100%;box-sizing:border-box}
+  `;
+  const addUI = () => {
+    if (!document.documentElement || document.getElementById('noypi-qa-launch')) return;
+    document.documentElement.appendChild(style);
+    const launch = document.createElement('button'); launch.id='noypi-qa-launch'; launch.textContent='🧪 Auto Tester';
+    const panel = document.createElement('div'); panel.id='noypi-qa-panel';
+    document.documentElement.append(launch,panel);
+    launch.addEventListener('click',()=>{ panel.style.display='block'; render(); });
+    render();
+  };
+
+  const el = (tag, cls, text) => { const n=document.createElement(tag); if(cls)n.className=cls; if(text!==undefined)n.textContent=text; return n; };
+  const action = (label, fn, cls='') => { const b=el('button',cls,label); b.addEventListener('click',async()=>{ try{await fn();}catch(e){addFinding('error','Test runner',clean(e.message));} }); return b; };
+  const runAllInOne = async () => {
+    if (state.fullAutoRunning) return;
+    state.fullAutoRunning = true;
+    state.fullAutoProgress = 'Starting safe audit…';
+    saveStore(); render();
+    try {
+      state.fullAutoProgress = 'Scanning current screen'; saveStore(); render();
+      scanCurrentPage();
+      state.fullAutoProgress = 'Automatically opening discovered safe pages'; saveStore(); render();
+      await autoOpenDiscoveredPages();
+      state.fullAutoProgress = 'Exploring safe in-app navigation'; saveStore(); render();
+      await autoExploreNavigation(false);
+      state.fullAutoProgress = 'Auditing careers and income evidence'; saveStore(); render();
+      careerAudit(); economyAudit();
+      state.fullAutoProgress = 'Checking discovered links'; saveStore(); render();
+      await checkLinks();
+      state.fullAutoProgress = 'Saving consolidated report'; saveStore(); render();
+      makeSnapshot();
+      state.fullAutoProgress = 'Finished — report downloaded';
+      saveStore(); exportData('json');
+    } catch (err) {
+      addFinding('error', 'Auto test', clean(err.message || err));
+      state.fullAutoProgress = 'Stopped with an error — review results below';
+    } finally {
+      state.fullAutoRunning = false; saveStore(); render();
+    }
+  };
+
+  function render() {
+    const panel=document.getElementById('noypi-qa-panel'); if(!panel)return;
+    panel.replaceChildren();
+    const top=el('div','top');
+    top.append(el('h2','','Noypi Auto Tester'),el('span','muted','v'+VERSION));
+    top.append(action('Close',()=>panel.style.display='none'));
+    panel.append(top);
+
+    const running=!!state.fullAutoRunning;
+    const status=el('div','card');
+    status.append(el('b','',running?'AUTOMATIC TEST RUNNING':(state.lastRun?'LATEST RESULTS':'READY')));
+    status.append(el('p','muted',state.fullAutoProgress || (state.lastRun?'Last run: '+state.lastRun:'Run one complete safe exploration and audit.')));
+    if (!running) status.append(action(state.lastRun?'Run full test again':'Start automatic test',runAllInOne,'primary'));
+    else status.append(el('p','warning','Keep this browser tab open. Navigation checks are in progress.'));
+    panel.append(status);
+
+    const stats=el('div','grid');
+    [['Screens',Object.keys(state.pages).length],['Scans',state.counters.scans],['Findings',state.findings.length],['Errors',state.errors.length],['Money evidence',(state.economics||[]).length],['Navigation checks',(state.exploreLog||[]).length]].forEach(([k,v])=>{const c=el('div','stat');c.append(el('span','muted',k),el('b','',String(v)));stats.append(c);});
+    panel.append(stats);
+
+    panel.append(el('h3','','Economic evidence'));
+    const eco=state.economics||[];
+    const inc=eco.filter(x=>x.type==='income'), costs=eco.filter(x=>x.type==='cost'), bal=eco.filter(x=>x.type==='balance_or_amount');
+    const summary=el('div','card');
+    summary.append(el('div','',`Potential income mentions: ${inc.length} · Cost mentions: ${costs.length} · Balance/other: ${bal.length}`));
+    summary.append(el('p','muted','These are amounts found on-screen, not verified payouts. Profit-per-hour requires measured gameplay results.'));
+    panel.append(summary);
+    eco.slice(0,80).forEach(e=>{const row=el('div','item');row.append(el('b','',`${e.type.toUpperCase()} · ₱${Number(e.amount).toLocaleString('en-PH')}`),el('div','',e.line),el('div','muted',e.page));panel.append(row);});
+
+    panel.append(el('h3','',`Navigation discoveries (${(state.exploreLog||[]).length})`));
+    (state.exploreLog||[]).slice(0,60).forEach(x=>{const row=el('div','item');row.append(el('b','',`${x.changed?'[VIEW FOUND]':'[NO CHANGE]'} ${x.label}`),el('div','muted',`${x.from||''} → ${x.to||''}`));if(x.evidence?.length)row.append(el('div','muted',`Money evidence: ${x.evidence.map(e=>'₱'+e.amount+' ('+e.type+')').join(', ')}`));panel.append(row);});
+
+    panel.append(el('h3','',`Career and game findings (${state.findings.length})`));
+    state.findings.slice(0,100).forEach(f=>{const row=el('div','item');row.append(el('div',f.severity,`${f.category}: ${f.message}`));if(f.detail)row.append(el('pre','',f.detail));panel.append(row);});
+
+    const rankedTests=economicRanking();
+    panel.append(el('h3','',`Measured profitability (${rankedTests.length})`));
+    if(!rankedTests.length) panel.append(el('p','muted','No verified profit-per-hour measurements yet. Automatic scanning cannot safely spend currency or perform paid activities to measure returns.'));
+    rankedTests.slice(0,30).forEach((t,i)=>{const row=el('div','item');row.append(el('b','',`${i+1}. ${t.activity} — ₱${t.profitPerHour.toLocaleString('en-PH',{maximumFractionDigits:2})}/hour`),el('div','',`Net ₱${t.netProfit.toLocaleString('en-PH')} · Costs ₱${t.totalCost.toLocaleString('en-PH')} · ${t.minutes} min`));panel.append(row);});
+
+    panel.append(el('h3','',`Screens captured (${Object.keys(state.pages).length})`));
+    Object.values(state.pages).slice(0,80).forEach(pg=>{const row=el('div','item');row.append(el('b','',pg.title||pg.url),el('div','muted',`${pg.headings.length} headings · ${pg.links.length} links · ${pg.buttons.length} buttons`));panel.append(row);});
+    panel.append(el('p','muted','Safety: automatic exploration only clicks navigation-like controls. It does not buy, sell, apply, submit, transfer, upgrade, claim, spend currency, or call hidden APIs. Locked or transaction-based features may require separate supervised testing. One JSON report is downloaded automatically when the run finishes.'));
+  }
+
+  // Install UI after DOM becomes available.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addUI, {once:true});
+  else addUI();
+  const uiObserver = new MutationObserver(() => { if (!document.getElementById('noypi-qa-launch')) addUI(); });
+  uiObserver.observe(document.documentElement, {childList:true});
+})();
