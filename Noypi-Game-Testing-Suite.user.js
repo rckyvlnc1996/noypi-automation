@@ -579,6 +579,7 @@
   #noypi-qa-panel .stat b{font-size:22px;display:block} #noypi-qa-panel .muted{color:#9ca3af;font-size:12px}
   #noypi-qa-panel .actions{display:flex;flex-wrap:wrap;gap:7px} #noypi-qa-panel .item{border-top:1px solid #26364f;padding:9px 0;overflow-wrap:anywhere}
   #noypi-qa-panel .pass{color:#86efac} #noypi-qa-panel .warning{color:#fcd34d} #noypi-qa-panel .error{color:#fca5a5}
+  #noypi-qa-panel .completion-pill{display:inline-flex;align-items:center;gap:6px;background:#14532d;color:#bbf7d0;border:1px solid #16a34a;border-radius:999px;padding:5px 10px;font:700 11px system-ui;letter-spacing:.2px;white-space:nowrap}
   #noypi-qa-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:#cbd5e1} #noypi-qa-panel input{max-width:100%;box-sizing:border-box}
   `;
   const addUI = () => {
@@ -643,6 +644,7 @@
     const running=!!state.fullAutoRunning;
     const status=el('div','card');
     status.append(el('b','',running?'AUTOMATIC TEST RUNNING':(state.lastRun?'LATEST RESULTS':'READY')));
+    if (!running && state.githubUpload?.status === 'uploaded') status.append(el('span','completion-pill','✓ SCAN FINISHED · REPORT SENT'));
     status.append(el('p','muted',state.fullAutoProgress || (state.lastRun?'Last run: '+state.lastRun:'Run one complete safe exploration and audit.')));
     if (!running) {
       const controls = el('div','actions');
