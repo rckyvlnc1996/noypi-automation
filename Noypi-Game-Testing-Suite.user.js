@@ -440,7 +440,8 @@
       grossIncome:Math.max(0,delta), totalCost:Math.max(0,-delta), netProfit:delta,
       balanceChange:delta, minutes, energy:energyUsed,
       profitPerHour:delta/(minutes/60),
-      roiPercent:Math.max(0,-delta)>0 ? (delta/Math.max(0,-delta))*100 : null,
+      profitPerEnergy:energyUsed !== null && energyUsed > 0 ? delta/energyUsed : null,
+      roiPercent:null,
       notes:'Measured from visible wallet change. Avoid other purchases/income during the measurement window.',
       source:'screen-delta measured', startPage:active.startPage, endPage:location.href,
       energyBefore:active.before.energy, energyAfter:after.energy
@@ -695,7 +696,7 @@
     const rankedTests=economicRanking();
     panel.append(el('h3','',`Measured profitability (${rankedTests.length})`));
     if(!rankedTests.length) panel.append(el('p','muted','No verified profit-per-hour measurements yet. Automatic scanning cannot safely spend currency or perform paid activities to measure returns.'));
-    rankedTests.slice(0,30).forEach((t,i)=>{const row=el('div','item');row.append(el('b','',`${i+1}. ${t.activity} — ₱${t.profitPerHour.toLocaleString('en-PH',{maximumFractionDigits:2})}/hour`),el('div','',`Net ₱${t.netProfit.toLocaleString('en-PH')} · Costs ₱${t.totalCost.toLocaleString('en-PH')} · ${t.minutes} min`));panel.append(row);});
+    rankedTests.slice(0,30).forEach((t,i)=>{const row=el('div','item');row.append(el('b','',`${i+1}. ${t.activity} — ₱${t.profitPerHour.toLocaleString('en-PH',{maximumFractionDigits:2})}/hour`),el('div','',`Net ₱${t.netProfit.toLocaleString('en-PH')} · ${t.minutes.toFixed(2)} min · Energy ${t.energy===null?'n/a':t.energy} · ₱${t.profitPerHour.toLocaleString('en-PH',{maximumFractionDigits:2})}/hr`));panel.append(row);});
 
     panel.append(el('h3','',`Screens captured (${Object.keys(state.pages).length})`));
     Object.values(state.pages).slice(0,80).forEach(pg=>{const row=el('div','item');row.append(el('b','',pg.title||pg.url),el('div','muted',`${pg.headings.length} headings · ${pg.links.length} links · ${pg.buttons.length} buttons`));panel.append(row);});
