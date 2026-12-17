@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.6.0
+// @version      1.7.0
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
-// @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
+// @description  Full-coverage screen, workflow, career, farming, and read-only system investigation suite.
 // @match        https://noypi.pedronank.workers.dev/*
 // @match        http://noypi.pedronank.workers.dev/*
 // @run-at       document-start
@@ -21,14 +21,17 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.6.0';
+  const VERSION = '1.7.0';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
   // unsafeWindow is the explicit bridge to the game's own JavaScript context.
   const PAGE = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
-  const MAX_PAGES = 40;
-  const MAX_LINK_CHECKS = 100;
+  const MAX_PAGES = 100;
+  const MAX_LINK_CHECKS = 180;
+  const MAX_SOURCE_MODULES = 100;
+  const MAX_SCROLL_CONTAINERS = 96;
+  const MAX_DEEP_SAMPLES = 1800;
   const KEYWORDS = {
     careers: ['career','job','work','employment','profession','occupation','police','military','marine','mayor','politics','seminar','session','attendance','attend','register','registration','schedule','training','course','academy','qualification','certificate','license','promotion','rank','candidacy','campaign','election','application'],
     business: ['business','shop','store','company','entrepreneur','investment','profit','income','market'],
@@ -433,7 +436,7 @@
     // Inspect a wider DOM slice and prioritize nested, visible scroll regions.
     // Re-discover candidates after sampling because games often lazy-render lists.
     const nodes = [document.scrollingElement,document.documentElement,document.body,
-      ...[...document.querySelectorAll('body *')].slice(0,4200)];
+      ...[...document.querySelectorAll('body *')].slice(0,12000)];
     const seenNodes = new Set(), candidates = [];
     for (const el of nodes) {
       if (!el || seenNodes.has(el) || !el.isConnected) continue;
@@ -451,14 +454,14 @@
       candidates.push({el,max,depth,area:Math.max(1,rect.width*rect.height),docScroller});
     }
     candidates.sort((a,b)=>Number(a.docScroller)-Number(b.docScroller)||b.depth-a.depth||b.max-a.max||b.area-a.area);
-    const targets=candidates.slice(0,32).map(x=>x.el);
+    const targets=candidates.slice(0,MAX_SCROLL_CONTAINERS).map(x=>x.el);
     const saved=targets.map(el=>({el,top:el.scrollTop,left:el.scrollLeft}));
     const merge=(key,value)=>{
       const seen=new Set((base[key]||[]).map(x=>JSON.stringify(x)));
       for(const item of value||[]){const k=JSON.stringify(item);if(!seen.has(k)){seen.add(k);base[key].push(item);}}
     };
     let samples=0,moved=0,expanded=0;
-    const maxSamples=Math.max(1,Math.min(240,Number(sampleLimit)||240));
+    const maxSamples=Math.max(1,Math.min(MAX_DEEP_SAMPLES,Number(sampleLimit)||MAX_DEEP_SAMPLES));
     const capture=()=>{
       const part=getPageData(); samples++;
       for(const key of ['headings','buttons','links','inputs','brokenImages','emptyButtons'])merge(key,part[key]);
@@ -677,7 +680,7 @@
     const functionRx=/(?:function\s+([A-Za-z_$][\w$]*)\s*\(|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>))/g;
     const globalRx=/(?:window|globalThis)\.([A-Za-z_$][\w$]*)\s*=/g;
     const pageFetch=typeof PAGE.fetch==='function'?PAGE.fetch.bind(PAGE):fetch;
-    for (const item of selected.slice(0,20)) {
+    for (const item of selected.slice(0,MAX_SOURCE_MODULES)) {
       const entry={id:item.id,url:item.url,status:'pending',bytes:0,truncated:false,signalCounts:{},stateProperties:[],functionNames:[],globalNames:[]};
       try {
         const u=new URL(item.url,location.href);
@@ -769,7 +772,7 @@
               // The first page gets the full budget; navigation views get a
               // bounded supplement so lower lists are not missed without
               // making exploration unreasonably slow.
-              const deepData=await scanCurrentPageDeep(6);
+              const deepData=await scanCurrentPageDeep(120);
               const data=deepData || getPageData();
               state.pages[data.url+'#nav-'+encodeURIComponent(item.label)+'-'+inspected]=data;
               inspected++;
@@ -1159,7 +1162,7 @@
     saveStore(); render();
     try {
       state.fullAutoProgress = 'Deep-scanning visible and scrollable game lists'; saveStore(); render();
-      await scanCurrentPageDeep();
+      await scanCurrentPageDeep(MAX_DEEP_SAMPLES);
       state.fullAutoProgress = 'Automatically opening discovered safe pages'; saveStore(); render();
       await autoOpenDiscoveredPages();
       state.fullAutoProgress = 'Auditing loaded game source modules (read-only)'; saveStore(); render();
@@ -1214,7 +1217,7 @@
     panel.append(el('p','muted', uploadInfo));
 
     const stats=el('div','grid');
-    [['Screens',Object.keys(state.pages).length],['Scans',state.counters.scans],['Findings',state.findings.length],['Errors',state.errors.length],['Money evidence',(state.economics||[]).length],['Navigation checks',(state.exploreLog||[]).length]].forEach(([k,v])=>{const c=el('div','stat');c.append(el('span','muted',k),el('b','',String(v)));stats.append(c);});
+    [['Screens',Object.keys(state.pages).length],['Scans',state.counters.scans],['Findings',state.findings.length],['Errors',state.errors.length],['Controls inventoried',Object.values(state.pages).reduce((n,p)=>n+(p.buttons||[]).length,0)],['Navigation checks',(state.exploreLog||[]).length]].forEach(([k,v])=>{const c=el('div','stat');c.append(el('span','muted',k),el('b','',String(v)));stats.append(c);});
     panel.append(stats);
 
     panel.append(el('h3','','Economic evidence'));
