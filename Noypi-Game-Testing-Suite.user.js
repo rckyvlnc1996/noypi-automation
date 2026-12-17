@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.4.4
+// @version      1.4.5
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
@@ -20,7 +20,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.4.4';
+  const VERSION = '1.4.5';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   const MAX_PAGES = 40;
@@ -56,6 +56,7 @@
   if (!Array.isArray(state.economics)) state.economics = [];
   if (!Array.isArray(state.economicTests)) state.economicTests = [];
   if (!Array.isArray(state.exploreLog)) state.exploreLog = [];
+  if (!('activeMeasurement' in state)) state.activeMeasurement = null;
   state.autoExploring = false;
   state.fullAutoRunning = false;
   state.fullAutoProgress = state.fullAutoProgress || '';
@@ -400,6 +401,62 @@
 
   const economicRanking = () => [...(state.economicTests||[])].sort((a,b)=>b.profitPerHour-a.profitPerHour);
 
+  // Measure a real activity by comparing the visible wallet and energy before/after.
+  // The user starts and finishes the measurement manually; the tester never performs transactions.
+  const readGameMetrics = () => {
+    const body = String(document.body?.innerText || '');
+    const moneyMatches = [...body.matchAll(/(?:₱|PHP\\s*)([\\d,]+(?:\\.\\d{1,2})?)\\s*([KMB])?/gi)];
+    const money = moneyMatches.length ? (() => {
+      const m = moneyMatches[0];
+      const n = Number(String(m[1]).replace(/,/g,''));
+      const scale = ({K:1e3,M:1e6,B:1e9})[(m[2]||'').toUpperCase()] || 1;
+      return Number.isFinite(n) ? n*scale : null;
+    })() : null;
+    const energyMatch = body.match(/(?:⚡|energy)\\s*[:：]?\\s*([\\d,]+)/i);
+    const energy = energyMatch ? Number(energyMatch[1].replace(/,/g,'')) : null;
+    return { money, energy, capturedAt: now(), url: location.href };
+  };
+  const startActivityMeasurement = activity => {
+    const name = clean(activity);
+    if (!name) return addFinding('warning','Economic measurement','Enter an activity name before starting.');
+    if (state.activeMeasurement) return addFinding('warning','Economic measurement','Finish or cancel the current measurement first.');
+    const before = readGameMetrics();
+    if (before.money === null) return addFinding('warning','Economic measurement','Could not read your visible wallet balance. Open a screen showing your ₱ balance and try again.');
+    state.activeMeasurement = { activity:name, startedAt:Date.now(), before, startPage:location.href };
+    saveStore(); render();
+    addFinding('pass','Economic measurement',`Started measuring "${name}". Now perform the activity yourself, then press Finish measurement.`,location.href,JSON.stringify(before));
+  };
+  const finishActivityMeasurement = () => {
+    const active = state.activeMeasurement;
+    if (!active) return addFinding('warning','Economic measurement','No activity measurement is running.');
+    const after = readGameMetrics();
+    if (after.money === null) return addFinding('warning','Economic measurement','Could not read the ending wallet balance. Return to a screen showing your ₱ balance, then finish again.');
+    const minutes = Math.max((Date.now()-active.startedAt)/60000, 1/60);
+    const delta = after.money-active.before.money;
+    const energyUsed = active.before.energy !== null && after.energy !== null ? active.before.energy-after.energy : null;
+    const test = {
+      id:'E'+Date.now().toString(36), time:now(), activity:active.activity,
+      startBalance:active.before.money, endBalance:after.money,
+      grossIncome:Math.max(0,delta), totalCost:Math.max(0,-delta), netProfit:delta,
+      balanceChange:delta, minutes, energy:energyUsed,
+      profitPerHour:delta/(minutes/60),
+      roiPercent:Math.max(0,-delta)>0 ? (delta/Math.max(0,-delta))*100 : null,
+      notes:'Measured from visible wallet change. Avoid other purchases/income during the measurement window.',
+      source:'screen-delta measured', startPage:active.startPage, endPage:location.href,
+      energyBefore:active.before.energy, energyAfter:after.energy
+    };
+    state.economicTests.unshift(test);
+    if (state.economicTests.length>500) state.economicTests.length=500;
+    state.activeMeasurement=null;
+    saveStore(); render();
+    addFinding('pass','Economic measurement',`${test.activity}: wallet ${delta>=0?'+':'−'}₱${Math.abs(delta).toLocaleString('en-PH',{maximumFractionDigits:2})}; ${test.profitPerHour>=0?'profit':'loss'} rate ₱${Math.abs(test.profitPerHour).toLocaleString('en-PH',{maximumFractionDigits:2})}/hour.`,location.href,JSON.stringify(test,null,2));
+  };
+  const cancelActivityMeasurement = () => {
+    if (!state.activeMeasurement) return;
+    state.activeMeasurement=null; saveStore(); render();
+    addFinding('warning','Economic measurement','Active measurement cancelled; no result recorded.');
+  };
+
   const makeSnapshot = () => {
     const snapshot = { time: now(), pages: Object.fromEntries(Object.entries(state.pages).map(([url,p]) => [url, {
       title:p.title, headings:p.headings, buttons:p.buttons.map(b=>b.text), links:p.links.map(l=>l.href), categories:p.categories
@@ -497,7 +554,7 @@
       running: false, autoExploring: false, exploreLog: [], visited: [], queue: [],
       lastRun: null, economics: [], economicTests: [],
       counters: { scans: 0, passed: 0, warnings: 0, failed: 0 },
-      fullAutoRunning: false, fullAutoProgress: ''
+      fullAutoRunning: false, fullAutoProgress: '', activeMeasurement: null
     };
     for (const k of Object.keys(state)) delete state[k];
     Object.assign(state, fresh);
@@ -611,6 +668,22 @@
     summary.append(el('div','',`Potential income mentions: ${inc.length} · Cost mentions: ${costs.length} · Balance/other: ${bal.length}`));
     summary.append(el('p','muted','These are amounts found on-screen, not verified payouts. Profit-per-hour requires measured gameplay results.'));
     panel.append(summary);
+
+    panel.append(el('h3','','Measure real activity profitability'));
+    const tracker=el('div','card');
+    tracker.append(el('p','muted','Open a screen showing your wallet balance. Start, perform ONE activity yourself, then finish. The tester records wallet change, elapsed time and visible energy change. Do not do other transactions during the measurement.'));
+    if(state.activeMeasurement) {
+      tracker.append(el('b','warning','MEASUREMENT RUNNING · '+state.activeMeasurement.activity));
+      tracker.append(el('p','muted','Started: '+new Date(state.activeMeasurement.startedAt).toLocaleTimeString()));
+      tracker.append(action('Finish measurement',finishActivityMeasurement,'primary'));
+      tracker.append(action('Cancel',cancelActivityMeasurement));
+    } else {
+      const activityInput=el('input'); activityInput.type='text'; activityInput.placeholder='Activity name (e.g. Technical support shift)';
+      activityInput.style.cssText='width:100%;padding:10px;margin:6px 0;background:#0b1220;color:#fff;border:1px solid #475569;border-radius:8px';
+      tracker.append(activityInput);
+      tracker.append(action('Start measurement',()=>startActivityMeasurement(activityInput.value),'primary'));
+    }
+    panel.append(tracker);
     eco.slice(0,80).forEach(e=>{const row=el('div','item');row.append(el('b','',`${e.type.toUpperCase()} · ₱${Number(e.amount).toLocaleString('en-PH')}`),el('div','',e.line),el('div','muted',e.page));panel.append(row);});
 
     panel.append(el('h3','',`Navigation discoveries (${(state.exploreLog||[]).length})`));
@@ -626,7 +699,7 @@
 
     panel.append(el('h3','',`Screens captured (${Object.keys(state.pages).length})`));
     Object.values(state.pages).slice(0,80).forEach(pg=>{const row=el('div','item');row.append(el('b','',pg.title||pg.url),el('div','muted',`${pg.headings.length} headings · ${pg.links.length} links · ${pg.buttons.length} buttons`));panel.append(row);});
-    panel.append(el('p','muted','Safety: automatic exploration only clicks navigation-like controls. It does not buy, sell, apply, submit, transfer, upgrade, claim, spend currency, or call hidden APIs. Locked or transaction-based features may require separate supervised testing. One JSON report is downloaded automatically when the run finishes.'));
+    panel.append(el('p','muted','Measured profitability uses wallet/energy changes during a user-supervised activity window. It is only reliable if no unrelated transactions occur during that window. '+ 'Safety: automatic exploration only clicks navigation-like controls. It does not buy, sell, apply, submit, transfer, upgrade, claim, spend currency, or call hidden APIs. Locked or transaction-based features may require separate supervised testing. One JSON report is downloaded automatically when the run finishes.'));
   }
 
   // Install UI after DOM becomes available.
