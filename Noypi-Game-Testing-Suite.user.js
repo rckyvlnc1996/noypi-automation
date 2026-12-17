@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.5.9
+// @version      1.6.0
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Systematic navigation explorer and economy-audit dashboard for exploring the Noypi game.
@@ -784,7 +784,9 @@
       addFinding('pass','Systematic exploration',`Safe navigation exploration finished: ${inspected} changed view(s) captured.`,location.href,'This is limited to visible navigation-like controls; it does not prove every hidden/locked game feature was found.');
     } finally { state.autoExploring=false; saveStore(); render(); }
   };
-  const stopAutoExplore = () => { state.autoExp  // Career audit: classify captured UI and source evidence by lifecycle stage.
+  const stopAutoExplore = () => { state.autoExploring=false; addFinding('warning','Systematic exploration','Stop requested. Current navigation check will finish before stopping.'); saveStore(); render(); };
+
+  // Career audit: classify captured UI and source evidence by lifecycle stage.
   // This remains read-only; button labels are recorded as evidence, never clicked.
   const careerAudit = () => {
     const pages = Object.values(state.pages);
@@ -799,7 +801,7 @@
       ['Applications and candidacy', ['application','apply','candidate','candidacy','mayor','campaign','election']]
     ];
     const pageEvidence = pages.map(p => {
-      const text = (p.title+'\n'+(p.headings||[]).join('\n')+'\n'+(p.bodyText||'')).toLowerCase();
+      const pageText = (p.title+'\n'+(p.headings||[]).join('\n')+'\n'+(p.bodyText||'')).toLowerCase();
       const buttons = (p.buttons||[]).map(b => clean(b.text)).filter(Boolean);
       const relevantButtons = buttons.filter(label =>
         /seminar|session|attend|attendance|register|registration|training|course|schedule|career|police|marine|military|mayor|politic|candidate|candidacy|rank|promotion|exam|license|qualification|certificate|academy/i.test(label)
@@ -807,7 +809,7 @@
       return {
         page: p.title || p.url,
         url: p.url,
-        matchedAreas: lifecycle.filter(([,words])=>words.some(w=>text.includes(w))).map(([label])=>label),
+        matchedAreas: lifecycle.filter(([,words])=>words.some(w=>pageText.includes(w))).map(([label])=>label),
         relevantButtons: unique(relevantButtons).slice(0,80),
         relevantHeadings: (p.headings||[]).filter(h=>/career|seminar|session|attend|register|training|course|police|marine|military|mayor|politic|rank|promotion|exam|license|qualification|certificate|academy/i.test(h)).slice(0,40),
         evidenceSnippets: (p.bodyText||'').split(/(?<=[.!?])\s+/).filter(s=>/seminar|session|attend|attendance|register|registration|training|course|schedule|career|police|marine|military|mayor|politic|candidate|candidacy|rank|promotion|exam|license|qualification|certificate|academy/i.test(s)).slice(0,30).map(s=>clean(s).slice(0,300))
@@ -838,9 +840,6 @@
     addFinding('pass','Career lifecycle audit',
       `Captured ${pageEvidence.length} career-relevant page(s); ${careerSymbols.length} career-related source symbol(s); evidence terms: ${found.join(', ')||'none'}.`,
       location.href,JSON.stringify(enriched,null,2));
-    return enriched;
-  };
-nd.join(', ') || 'none'}; ${careerSymbols.length} relevant source symbols discovered.`,location.href,JSON.stringify(enriched,null,2));
     return enriched;
   };
 
