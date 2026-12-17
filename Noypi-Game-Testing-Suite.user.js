@@ -1043,15 +1043,11 @@
       const reportPath = 'reports/autopilot/' + stamp.slice(0, 10) + '/noypi-autopilot-report-' + stamp + '.json';
       const uploaded = await putGitHubJson(request.payload, reportPath, 'Upload Noypi AutoPilot report ' + stamp);
       if (uploaded) {
-        state.autopilotUpload = { status: 'uploaded', path: reportPath, uploadedAt: now() };
-        saveStore();
         respond({ status: 'uploaded', path: reportPath });
       } else {
         respond({ status: 'cancelled', error: 'Upload cancelled; the local report is unchanged.' });
       }
     } catch (error) {
-      state.autopilotUpload = { status: 'failed', error: clean(error.message), attemptedAt: now() };
-      saveStore();
       respond({ status: 'failed', error: clean(error.message || error) });
     }
   });
