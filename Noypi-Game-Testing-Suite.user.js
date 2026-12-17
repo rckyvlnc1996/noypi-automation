@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Noypi Game Testing Suite
 // @namespace    https://noypi.pedronank.workers.dev/
-// @version      1.7.0
+// @version      1.7.1
 // @updateURL    https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/rckyvlnc1996/noypi-automation/main/Noypi-Game-Testing-Suite.user.js
 // @description  Full-coverage screen, workflow, career, farming, and read-only system investigation suite.
@@ -21,7 +21,7 @@
   'use strict';
 
   const APP = 'Noypi Game Testing Suite';
-  const VERSION = '1.7.0';
+  const VERSION = '1.7.1';
   const STORE = 'noypi_qa_suite_v1';
   const ORIGIN = location.origin;
   // With GM_* grants Tampermonkey may isolate this script from page globals.
@@ -389,12 +389,18 @@
   const getPageData = () => {
     const title = clean(document.title);
     const headings = [...document.querySelectorAll('h1,h2,h3,h4,[role="heading"]')].filter(visible).map(textOf).filter(Boolean);
-    const buttons = [...document.querySelectorAll('button,[role="button"],input[type="button"],input[type="submit"]')].filter(visible).map(el => ({
-      text: textOf(el) || el.value || el.getAttribute('aria-label') || '',
-      disabled: !!el.disabled,
-      type: el.getAttribute('type') || '',
-      tag: el.tagName.toLowerCase()
-    }));
+    const buttons = [...document.querySelectorAll('button,[role="button"],[role="tab"],[role="menuitem"],[role="switch"],[role="checkbox"],[role="radio"],summary,input[type="button"],input[type="submit"],input[type="reset"]')].filter(visible).map(el => {
+      const attrs={};
+      for(const name of ['id','name','type','role','aria-label','aria-controls','aria-expanded','aria-haspopup','aria-pressed','data-action','data-testid','title']){
+        const value=el.getAttribute(name); if(value) attrs[name]=String(value).slice(0,140);
+      }
+      const label=clean(textOf(el)||el.value||attrs['aria-label']||attrs.title||'');
+      const risk=/(buy|purchase|sell|apply|submit|confirm|transfer|withdraw|deposit|pay|upgrade|repair|claim|collect|start|hire|invest|donate|delete|remove|send|build|craft|consume|travel|attack|fight|register|enroll|attend|vote|elect)/i.test(label+' '+Object.values(attrs).join(' '));
+      const handlerPropertyNames=Object.getOwnPropertyNames(el).filter(k=>/^on[A-Z]|^__reactProps|^__reactEventHandlers|^__vueParentComponent/i.test(k)).slice(0,10);
+      return {text:label,disabled:!!el.disabled,ariaDisabled:el.getAttribute('aria-disabled')==='true',
+        type:el.getAttribute('type')||'',tag:el.tagName.toLowerCase(),className:String(el.className?.baseVal||el.className||'').slice(0,120),
+        attributes:attrs,handlerPropertyNames,safetyClass:risk?'requires-supervised-review':'navigation-or-unknown'};
+    });
     const links = [...document.querySelectorAll('a[href]')].filter(visible).map(a => ({
       text: textOf(a) || a.getAttribute('aria-label') || '',
       href: safeUrl(a.href),
@@ -665,15 +671,20 @@
   const auditClientSource = async (force = false) => {
     const discovered = discoverPageRuntime();
     const available = (discovered.scriptFiles || []).map(x => typeof x === 'string' ? x : x.url).filter(Boolean);
-    const selected = SOURCE_MODULES.map(([id,suffix]) => {
+    const known = SOURCE_MODULES.map(([id,suffix]) => {
       const url=available.find(raw => {
         try { const u=new URL(raw,location.href); return u.origin===ORIGIN && u.pathname.endsWith(suffix); } catch (_) { return false; }
       });
-      return url ? {id,url} : null;
+      return url ? {id,url,discoveryType:'known-module'} : null;
     }).filter(Boolean);
+    const knownUrls=new Set(known.map(x=>x.url));
+    const runtimeModules=available.filter(raw=>{
+      try { const u=new URL(raw,location.href); return u.origin===ORIGIN && /\\.(js|mjs)$/i.test(u.pathname); } catch(_) { return false; }
+    }).filter(url=>!knownUrls.has(url)).map(url=>({id:'runtime:'+new URL(url,location.href).pathname.split('/').pop(),url,discoveryType:'runtime-discovered'}));
+    const selected=[...known,...runtimeModules].slice(0,MAX_SOURCE_MODULES);
     const fingerprint = selected.map(x=>x.url).join('|');
     if (!force && state.sourceAudit?.status === 'complete' && state.sourceAudit.fingerprint === fingerprint) return state.sourceAudit;
-    state.sourceAudit = {status:'running',startedAt:now(),fingerprint,selectedCount:selected.length,modules:[],summary:null};
+    state.sourceAudit = {status:'running',startedAt:now(),fingerprint,selectedCount:selected.length,knownModuleCount:known.length,runtimeDiscoveredModuleCount:runtimeModules.length,moduleLimit:MAX_SOURCE_MODULES,modules:[],summary:null};
     saveStore(); render();
     const modules=[];
     const propertyRx=/(?:GAME\.S|window\.GAME\.S|\bS)\s*\.\s*([A-Za-z_$][\w$]*)/g;
@@ -681,7 +692,7 @@
     const globalRx=/(?:window|globalThis)\.([A-Za-z_$][\w$]*)\s*=/g;
     const pageFetch=typeof PAGE.fetch==='function'?PAGE.fetch.bind(PAGE):fetch;
     for (const item of selected.slice(0,MAX_SOURCE_MODULES)) {
-      const entry={id:item.id,url:item.url,status:'pending',bytes:0,truncated:false,signalCounts:{},stateProperties:[],functionNames:[],globalNames:[]};
+      const entry={id:item.id,url:item.url,discoveryType:item.discoveryType||'known-module',status:'pending',bytes:0,truncated:false,signalCounts:{},stateProperties:[],functionNames:[],globalNames:[]};
       try {
         const u=new URL(item.url,location.href);
         if (u.origin !== ORIGIN || !/\.(js|mjs)$/i.test(u.pathname)) throw new Error('Skipped non-same-origin or non-JavaScript URL.');
@@ -725,7 +736,7 @@
     const scanned=modules.filter(x=>x.status==='scanned').length;
     const aggregate={};
     for (const key of Object.keys(SOURCE_SIGNAL_GROUPS)) aggregate[key]=modules.reduce((n,x)=>n+(x.signalCounts?.[key]||0),0);
-    state.sourceAudit={status:'complete',startedAt:state.sourceAudit.startedAt,completedAt:now(),fingerprint,selectedCount:selected.length,
+    state.sourceAudit={status:'complete',startedAt:state.sourceAudit.startedAt,completedAt:now(),fingerprint,selectedCount:selected.length,knownModuleCount:known.length,runtimeDiscoveredModuleCount:runtimeModules.length,moduleLimit:MAX_SOURCE_MODULES,
       scannedCount:scanned,unavailableCount:modules.length-scanned,modules,summary:aggregate};
     addFinding(scanned?'pass':'warning','Client source audit','Read-only source audit: '+scanned+'/'+modules.length+' selected game modules scanned.',
       location.href,'Only same-origin JavaScript was fetched as text; it was not executed. Stored output contains names/counts only, not source code.');
@@ -1261,7 +1272,7 @@
       const sa=state.sourceAudit;
       panel.append(el('h3','','Client Source Audit'));
       const sourceCard=el('div','card');
-      sourceCard.append(el('p','', 'Status: '+sa.status+' · Modules scanned: '+(sa.scannedCount||0)+'/'+(sa.selectedCount||0)+' · Unavailable: '+(sa.unavailableCount||0)));
+      sourceCard.append(el('p','', 'Status: '+sa.status+' · Modules scanned: '+(sa.scannedCount||0)+'/'+(sa.selectedCount||0)+' · Known: '+(sa.knownModuleCount||0)+' · Runtime discovered: '+(sa.runtimeDiscoveredModuleCount||0)+' · Unavailable: '+(sa.unavailableCount||0)));
       if (sa.summary) sourceCard.append(el('p','muted','Source signal counts (occurrences, not execution counts): '+Object.entries(sa.summary).map(([k,v])=>k+': '+v).join(' · ')));
       (sa.modules||[]).forEach(mod=>{
         sourceCard.append(el('b','',mod.id+' · '+mod.status+' · '+mod.bytes+' chars'));
